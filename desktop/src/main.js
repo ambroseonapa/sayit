@@ -457,6 +457,7 @@ ipcMain.on("panel-move-start", () => startGesture("move"));
 ipcMain.on("panel-resize-start", () => startGesture("resize"));
 ipcMain.on("panel-gesture-end", () => endGesture());
 ipcMain.on("open-settings", openSettings);
+ipcMain.on("log", (_e, m) => debugLog("box: " + m)); // e.g. meeting sound on/off/failed (tray menu → Open log)
 ipcMain.handle("copy", (_e, t) => { require("electron").clipboard.writeText(String(t || "")); return true; });
 ipcMain.handle("update:check", () => checkUpdate(true));
 ipcMain.handle("update:get", () => ({ update, current: app.getVersion() }));
@@ -595,6 +596,11 @@ function runTest() {
   }
   for (const k of ["theme", "textSize", "bubbleSize", "panelPlace"]) if (process.env["SAYIT_" + k.toUpperCase()]) settings[k] = process.env["SAYIT_" + k.toUpperCase()];
   if (process.env.SAYIT_MEETING) settings.meetingAudio = true;
+  if (process.env.SAYIT_DBLCLICK) { // meeting sound off, then a quick double click on 🔊: must come on once
+    setTimeout(() => panel.webContents.executeJavaScript("document.getElementById('meeting').click()"), 4000);
+    setTimeout(() => panel.webContents.executeJavaScript("document.getElementById('meeting').click(); document.getElementById('meeting').click()"), 5000);
+    setTimeout(async () => testLog({ event: "meeting-state", r: await panel.webContents.executeJavaScript("({ status: document.getElementById('status').textContent, hk: document.getElementById('hk').textContent, on: document.getElementById('meeting').classList.contains('on') })") }), 7000);
+  }
   button.setBounds(buttonBounds()); broadcast();
   const shot = (w, name) => w.webContents.capturePage().then((img) => fs.writeFileSync(TEST + "." + name + ".png", img.toPNG()));
   const how = process.env.SAYIT_HOW || "hotkey";

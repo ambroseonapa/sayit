@@ -96,7 +96,7 @@ There is no time limit. Talk for as long as you like; if the internet drops for 
 ### Writing down a meeting
 
 SayIt can also listen to a meeting (Zoom, Google Meet, Teams) and write down what everyone says, as quickly as your own words.
-- **Desktop app:** while the box is open, press **🔊** on it (or switch on *Also capture the meeting's sound* in settings). SayIt hears everything your computer plays, plus you. Press **Done** to type the transcript, or **Copy**. On a Mac, allow SayIt once under **System Settings → Privacy & Security → Screen & System Audio Recording**.
+- **Desktop app:** while the box is open, press **🔊** on it (or switch on *Also capture the meeting's sound* in settings). SayIt hears everything your computer plays, plus you: the box then says **You + meeting**, and the dots in **🎙 You ● · 🔊 Meeting ●** light up green while each sound comes in. Press **Done** to type the transcript, or **Copy**. On a Mac, allow SayIt once under **System Settings → Privacy & Security → Screen & System Audio Recording**.
 - **Chrome:** press **🔊 Tab sound** on the box to also hear the tab you're in. In a meeting tab (where there's no text box), tap SayIt and choose **Transcribe this tab**; when you press **Done** the transcript is copied, ready to paste.
 - Wear headphones if you can, so your microphone doesn't hear the meeting twice. Meeting sound needs a speech key (Groq is free).
 

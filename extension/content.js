@@ -522,7 +522,13 @@
     settings.size = SIZES[i]; save({ size: settings.size }); applySize();
   }
   // Tab sound (meetings, videos): mixed with your microphone, cut at pauses like your own voice.
+  let tabBusy = false;
   async function toggleTabSound() {
+    if (tabBusy) return; // one at a time: a double click must not start the tab twice
+    tabBusy = true;
+    try { await toggleTabSoundNow(); } finally { tabBusy = false; }
+  }
+  async function toggleTabSoundNow() {
     const on = !tabActive;
     if (!transcriptOnly) { settings.meetingAudio = on; save({ meetingAudio: on }); }
     if (state === "listening" && useGroq) {

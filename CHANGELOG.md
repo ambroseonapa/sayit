@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.1
+**Desktop app**
+- **Easy to see that SayIt hears both you and the meeting**: with meeting sound on, the box says **You + meeting**, and the line under the buttons shows **🎙 You ● · 🔊 Meeting ●**. Each dot lights up green while that sound is coming in, so you can check the meeting is really being heard.
+- If SayIt can't hear the meeting, the box now says **Listening to you only** and explains why underneath.
+- Fixed: a quick double click on **🔊** could capture the meeting twice.
+- The log (tray menu → Open log) now notes when meeting sound starts, stops or fails, and how loud you and the meeting are, to help find problems.
+
+**Chrome extension**
+- Fixed: a quick double click on **🔊 Tab sound** could show "another app is already recording this tab" while SayIt was in fact listening to it.
+
 ## 0.9.0
 **Both**
 - **Write down meetings**: SayIt can now listen to a meeting (Zoom, Google Meet, Teams) as well as to you, and writes down what everyone says, piece by piece at each pause, as fast as your own dictation.

@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld("sayit", {
   openSettings: () => ipcRenderer.send("open-settings"),
   menu: () => ipcRenderer.send("menu"),
   openUrl: (u) => ipcRenderer.send("open-url", u),
+  log: (m) => ipcRenderer.send("log", String(m).slice(0, 300)),
   checkUpdate: () => ipcRenderer.invoke("update:check"),
   getUpdate: () => ipcRenderer.invoke("update:get"),
   installUpdate: () => ipcRenderer.invoke("update:install"),

@@ -13,7 +13,8 @@ let segs = [];          // { id, status: pending|done|failed, text }
 let cur = null;         // piece being recorded
 let noise = 0.004, t0 = 0, timer = null, spec = null, specTimer = null, segId = 0, lastError = "", doneTimer = null;
 let mix = null;                                  // your microphone and the meeting's sound, mixed
-let sysStream = null, sysSrc = null, meetingOn = false, meetingNote = "";
+let sysStream = null, sysSrc = null, meetingOn = false, meetingNote = "", meetingBusy = false;
+let micAn = null, sysAn = null, srcTimer = null; // how loud each one is, to show you both are heard
 
 // ---------- liquid glass (glass.js) ----------
 // The box can't read what is behind it (another app, the desktop), so the ink comes from the theme
@@ -46,8 +47,7 @@ function paintStatic() {
   $("mode").textContent = (MODES[settings.mode] || MODES.grammar) + " ▾";
   paintGlass();
   paintMeeting();
-  const hk = (settings.hotkey || "Alt+Shift+D").replace(/Control/g, "Ctrl").replace(/Command/g, "Cmd");
-  $("hk").textContent = hk + " to finish · Esc to cancel";
+  paintHk();
 }
 function setTextSize(d) {
   const i = Math.max(0, Math.min(TEXT_SIZES.length - 1, TEXT_SIZES.indexOf(settings.textSize || "l") + d));
@@ -80,13 +80,54 @@ function paintMeeting() {
   const on = state === "listening" || state === "working" ? meetingOn : !!settings.meetingAudio;
   $("meeting").classList.toggle("on", on);
 }
+const LISTEN_MSG = () => meetingNote ? "Listening to you only (see below)" : meetingOn ? "You + meeting" : "Listening…";
+// The line under the buttons: the shortcut, or, with meeting sound on, which sounds SayIt hears.
+// Each dot lights up green while that sound is coming in.
+function paintHk() {
+  const hk = $("hk");
+  if (meetingOn && state === "listening") {
+    if (!hk.querySelector(".src")) {
+      hk.textContent = "";
+      const mk = (id, label) => { const s = document.createElement("span"); s.className = "src"; s.id = id; s.append(label + " "); s.appendChild(document.createElement("i")); return s; };
+      hk.append(mk("srcMe", "🎙 You"), " · ", mk("srcMeet", "🔊 Meeting"), " · Esc to cancel");
+      hk.title = "SayIt is writing down both: your microphone and the meeting's sound. A dot lights up when that sound is coming in.";
+    }
+    return;
+  }
+  const k = (settings.hotkey || "Alt+Shift+D").replace(/Control/g, "Ctrl").replace(/Command/g, "Cmd");
+  hk.textContent = k + " to finish · Esc to cancel";
+  hk.title = "";
+}
+function level(an) {
+  if (!an) return 0;
+  const b = new Float32Array(an.fftSize); an.getFloatTimeDomainData(b);
+  let s = 0; for (let i = 0; i < b.length; i++) s += b[i] * b[i];
+  return Math.sqrt(s / b.length);
+}
+let quietSince = 0, lastSrcLog = 0;
+function watchSources(on) {
+  clearInterval(srcTimer); srcTimer = null;
+  paintHk();
+  if (!on) return;
+  quietSince = Date.now();
+  srcTimer = setInterval(() => {
+    if (state !== "listening" || !meetingOn) return;
+    paintHk();
+    const me = level(micAn), meet = level(sysAn);
+    const a = document.querySelector("#srcMe i"), b = document.querySelector("#srcMeet i");
+    if (a) a.classList.toggle("live", me > 0.012);
+    if (b) b.classList.toggle("live", meet > 0.004);
+    if (meet > 0.004) quietSince = Date.now();
+    if (Date.now() - lastSrcLog > 60000) { lastSrcLog = Date.now(); api.log("meeting sound: you " + me.toFixed(3) + ", meeting " + meet.toFixed(3)); }
+  }, 150);
+}
 $("meeting").addEventListener("click", async () => {
   const on = !(state === "listening" ? meetingOn : settings.meetingAudio);
   settings.meetingAudio = on;
   api.setSettings({ meetingAudio: on });
   if (state === "listening") {
     if (on) await startMeeting(); else await stopMeeting(true);
-    if (state === "listening") { $("status").textContent = meetingNote ? "Listening (not the meeting, see below)" : (meetingOn ? "Listening + meeting…" : "Listening…"); paintText(); }
+    if (state === "listening") { $("status").textContent = LISTEN_MSG(); paintText(); }
   }
   paintMeeting();
 });
@@ -255,6 +296,7 @@ async function startMic() {
   src = ctx.createMediaStreamSource(stream);
   mix = ctx.createGain();
   src.connect(mix);
+  micAn = ctx.createAnalyser(); micAn.fftSize = 512; src.connect(micAn);
   node = new AudioWorkletNode(ctx, "recorder");
   node.port.onmessage = (e) => onFrame(e.data);
   mix.connect(node);
@@ -267,12 +309,14 @@ async function swapMic(aec) {
   if (!ctx) { s2.getTracks().forEach((t) => t.stop()); return; }
   const src2 = ctx.createMediaStreamSource(s2);
   src2.connect(mix);
+  if (micAn) src2.connect(micAn);
   try { src && src.disconnect(); } catch {}
   if (stream) stream.getTracks().forEach((t) => t.stop());
   stream = s2; src = src2;
 }
 async function startMeeting(fresh) {
-  if (!ctx || meetingOn) return;
+  if (!ctx || meetingOn || meetingBusy) return; // one at a time: a double click must not hear the meeting twice
+  meetingBusy = true;
   try {
     // Electron answers with the computer's sound (see main.js); the tiny video is never used.
     const s = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: { width: 16, height: 16, frameRate: 1 } });
@@ -282,21 +326,27 @@ async function startMeeting(fresh) {
     sysStream = s;
     sysSrc = ctx.createMediaStreamSource(new MediaStream(a));
     sysSrc.connect(mix);
+    sysAn = ctx.createAnalyser(); sysAn.fftSize = 512; sysSrc.connect(sysAn);
     meetingOn = true; meetingNote = "";
+    api.log("meeting sound on (" + (a[0].label || "computer sound") + ")");
     if (!fresh) await swapMic(true);
+    watchSources(true);
   } catch (e) {
     meetingOn = false;
     meetingNote = api.platform === "darwin"
       ? "Can't hear the meeting: allow SayIt in System Settings › Privacy & Security › Screen & System Audio Recording, then reopen SayIt."
       : "Can't hear the meeting's sound (" + (e.message || e.name) + "). Still listening to you.";
+    api.log("meeting sound failed: " + (e.name || "") + " " + (e.message || ""));
     if (fresh) await swapMic(false);
-  }
+  } finally { meetingBusy = false; }
 }
 async function stopMeeting(restoreMic) {
   const had = meetingOn;
   try { sysSrc && sysSrc.disconnect(); } catch {}
   if (sysStream) sysStream.getTracks().forEach((t) => t.stop());
-  sysStream = sysSrc = null; meetingOn = false;
+  sysStream = sysSrc = sysAn = null; meetingOn = false;
+  watchSources(false);
+  if (had) api.log("meeting sound off");
   if (had && restoreMic) await swapMic(false);
 }
 function stopMic() {
@@ -304,7 +354,7 @@ function stopMic() {
   try { node && (node.port.onmessage = null); src && src.disconnect(); mix && mix.disconnect(); } catch {}
   try { ctx && ctx.close(); } catch {}
   if (stream) stream.getTracks().forEach((t) => t.stop());
-  stream = ctx = node = src = mix = null;
+  stream = ctx = node = src = mix = micAn = null;
 }
 
 // ---------- grammar while you speak ----------
@@ -356,7 +406,7 @@ async function start() {
   try {
     if (!(await api.micAccess())) throw new Error("not allowed");
     await startMic();
-    if (state === "listening") $("status").textContent = meetingNote ? "Listening (not the meeting, see below)" : (meetingOn ? "Listening + meeting…" : "Listening…");
+    if (state === "listening") $("status").textContent = LISTEN_MSG();
     paintMeeting();
   } catch (e) {
     stopMic(); clearInterval(timer);
