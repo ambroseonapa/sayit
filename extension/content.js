@@ -5,6 +5,8 @@
   const DEFAULTS = {
     mode: "grammar", engine: "free", lang: "en-GB", spokenPunct: true, autoPunct: true, undoBar: true,
     speech: "groq", autoStop: 0, size: "l", theme: "system", showChanges: false,
+    glassLight: 1, glassDark: 1, // how much tint the glass box has, per theme (0..1.5, 1 = as designed)
+    meetingAudio: false,         // also listen to the tab's sound (meetings, videos), not only the microphone
     barBox: null // where you dragged the box and how big you made it: { x, y, w, h } (null = bottom middle)
   };
   const MODES = {
@@ -30,6 +32,7 @@
   let spec = null, specTimer = null; // grammar fixed in the background while you speak
   let recorder = null, chunks = [], micStream = null; // audio for Whisper
   let lastSpeech = 0, workingSince = 0;
+  let transcriptOnly = false, tabActive = false; // "Transcribe this tab": no text box, the result is copied
   let last = null;
   const ACTIONS = new Map(); // our buttons -> what they do
 
@@ -175,12 +178,14 @@
   // ---------- UI (shadow DOM so the page's styles can't touch it) ----------
   const CSS = `
     :host { all: initial; }
-    :host(.dark)  { --bg:#1c1f26; --fg:#f4f1ea; --muted:#9a978f; --sub:#2c313c; --line:#3a404d; --textbg:#14161b; --text:#fbf8f2; --wait:#9a978f; --link:#ffb199; --ok:#7fd99a; }
-    :host(.light) { --bg:#ffffff; --fg:#1c1f26; --muted:#6b6862; --sub:#f3f0ea; --line:#e4dfd5; --textbg:#faf7f1; --text:#1c1f26; --wait:#8c8a85; --link:#c43d22; --ok:#1f7a3f; }
-    :host(.light) .bar, :host(.light) .toast { box-shadow: 0 14px 40px rgba(0,0,0,.18), 0 0 0 1px var(--line); }
+    /* Liquid glass (glass.js): the colour tokens now come from the glass material's state. */
+    :host { --fg:var(--sayg-ink); --muted:var(--sayg-ink2); --sub:var(--sayg-layer); --line:var(--sayg-stroke);
+      --textbg:var(--sayg-well); --text:var(--sayg-ink); --wait:var(--sayg-ink2); }
+    :host(.dark), :host([data-sg-state="lightOnDark"]) { --link:#ffb199; --ok:#7fd99a; }
+    :host(.light) { --link:#c43d22; --ok:#1f7a3f; }
     .bar, .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 2147483647;
-      font: var(--f)/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--fg);
-      background: var(--bg); border-radius: 18px; box-shadow: 0 14px 40px rgba(0,0,0,.4); box-sizing: border-box;
+      font: var(--f)/1.45 "SayIt Allo", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--fg);
+      border-radius: 18px; box-sizing: border-box;
       pointer-events: auto; user-select: none; }
     .bar { width: min(var(--w), calc(100vw - 32px)); padding: .85em 1em 1em; }
     .row { display: flex; align-items: center; gap: .55em; flex-wrap: wrap; }
@@ -193,11 +198,12 @@
     .chip { font-size: .72em; color: var(--ok); border: 1px solid var(--line); border-radius: 999px; padding: .1em .6em; cursor: help; }
     .pill { background: var(--sub); color: var(--fg); border: 1px solid var(--line); border-radius: 999px;
       padding: .3em .75em; font: inherit; font-size: .8em; cursor: pointer; }
-    .pill:hover { border-color: #ff5a3c; }
+    .pill:hover { border-color: #ff5a3c; background: var(--sayg-layer-hover); }
+    .pill.on { background: var(--sayg-layer-sel); border-color: var(--sayg-stroke); }
     .size { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
     .size button { background: var(--sub); color: var(--fg); border: 0; font: inherit; font-size: .8em; padding: .3em .65em; cursor: pointer; }
     .size button + button { border-left: 1px solid var(--line); }
-    .size button:hover { background: var(--line); }
+    .size button:hover { background: var(--sayg-layer-hover); }
     button.act { border: 0; border-radius: .6em; padding: .5em 1.05em; font: inherit; font-weight: 650; cursor: pointer; }
     .done { background: #ff5a3c; color: #fff; }
     .done:hover { background: #ff7154; }
@@ -215,8 +221,8 @@
     .err { border-left: 4px solid #ff5a3c; }
     .del { color: #d9534f; text-decoration: line-through; opacity: .8; }
     .ins { color: #2e9e5b; text-decoration: underline; text-decoration-color: rgba(46,158,91,.5); text-underline-offset: 3px; }
-    :host(.dark) .ins { color: #7fd99a; }
-    :host(.dark) .del { color: #ff8f7a; }
+    :host(.dark) .ins, :host([data-sg-state="lightOnDark"]) .ins { color: #7fd99a; }
+    :host(.dark) .del, :host([data-sg-state="lightOnDark"]) .del { color: #ff8f7a; }
     .bar .row { cursor: grab; }
     .bar .row button, .bar .row .size { cursor: pointer; }
     .bar.moving, .bar.moving .row { cursor: grabbing; }
@@ -228,15 +234,108 @@
     .pillbar .ok { color: var(--ok); font-weight: 700; }
     .pillbar .link { font-weight: 600; padding: .2em .55em; border-radius: 999px; }
     .pillbar .link:hover { background: var(--sub); text-decoration: none; }
-  `;
+    .status, .hint, .interim, .msg, .ok, .cancel, .chip { mix-blend-mode: var(--sayg-blend, normal); }
+  ` + (typeof SayItGlass !== "undefined" ? SayItGlass.CSS : "");
   function themeName() {
     const t = settings.theme || "system";
     if (t === "light" || t === "dark") return t;
     return window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
   }
+  // ---------- glass: adapt to what is behind the box ----------
+  // The background sends back the colours of the page under the box (a screenshot of the visible
+  // tab, top frame only). Frames, and pages we can't read, use the theme's ink and the dense tint.
+  let glassD = null, glassInk = null, glassAt = 0, glassTimer = null, glassScroll = null;
+  const lenses = new Map();
+  try { chrome.storage.local.get("glassInk").then((o) => { glassInk = o.glassInk || null; }, () => {}); } catch {}
+  const hasGlass = () => typeof SayItGlass !== "undefined";
+  function glassScale() {
+    const v = Number(themeName() === "dark" ? settings.glassDark : settings.glassLight);
+    return Number.isFinite(v) ? v : 1;
+  }
+  function applyGlass() {
+    if (!host || !root || !hasGlass()) return;
+    const theme = themeName();
+    let d = glassD && glassD.theme === theme ? glassD : null;
+    if (!d) { // nothing sampled yet: open in the last ink
+      d = SayItGlass.fallback(theme);
+      if (theme === "light" && glassInk === "light") d = { ...d, state: "lightOnDark", ink: "light" };
+    }
+    SayItGlass.apply(host, d, glassScale());
+    for (const [n, l] of lenses) if (!n.isConnected) { l.remove(); lenses.delete(n); }
+    for (const n of root.querySelectorAll(".sg")) if (!lenses.has(n)) lenses.set(n, SayItGlass.lens(n, root));
+  }
+  function ringPoints(r) { // just outside the box, while it is on screen
+    const o = 10, pts = [];
+    for (let i = 0; i < 5; i++) { const x = r.x + r.w * (i + 0.5) / 5; pts.push([x, r.y - o], [x, r.y + r.h + o]); }
+    for (let j = 0; j < 3; j++) { const y = r.y + r.h * (j + 0.5) / 3; pts.push([r.x - o, y], [r.x + r.w + o, y]); }
+    return pts.filter(([x, y]) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight);
+  }
+  async function sampleGlass(under) {
+    if (window !== window.top || !hasGlass() || !root) return false;
+    const now = Date.now();
+    if (now - glassAt < 1100) return false; // Chrome allows two screenshots a second
+    glassAt = now;
+    const n = root.querySelector(".bar, .toast");
+    if (!n) return false;
+    const b = n.getBoundingClientRect();
+    const rect = { x: b.left, y: b.top, w: b.width, h: b.height };
+    const pts = under ? SayItGlass.grid(rect) : ringPoints(rect);
+    if (pts.length < 4) return false;
+    let r = null;
+    try { r = await timeout(chrome.runtime.sendMessage({ type: "glass-sample", points: pts, vw: innerWidth }), 1500); } catch {}
+    if (!r || !r.colors) return false;
+    const theme = themeName();
+    const d = SayItGlass.decide(r.colors, theme, glassD && glassD.theme === theme ? glassD.ink : glassInk);
+    d.theme = theme; glassD = d;
+    if (theme === "light" && d.ink !== glassInk) { glassInk = d.ink; try { chrome.storage.local.set({ glassInk }); } catch {} }
+    applyGlass();
+    return true;
+  }
+  // The box opens invisible for a moment, so the page under it can be read, then fades in.
+  async function glassOpen() {
+    if (window !== window.top || !hasGlass()) return;
+    host.style.opacity = "0";
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    glassAt = 0;
+    try { await timeout(sampleGlass(true), 450); } catch {}
+    host.style.transition = "opacity .16s"; host.style.opacity = "";
+  }
+  function glassWatch(on) { // look again while you talk: the page can change under the box
+    clearInterval(glassTimer);
+    if (on) glassTimer = setInterval(() => { if (state === "listening") sampleGlass(false); }, 4000);
+  }
+  window.addEventListener("scroll", () => {
+    if (!root || !root.querySelector(".bar")) return;
+    clearTimeout(glassScroll); glassScroll = setTimeout(() => sampleGlass(false), 500);
+  }, { passive: true, capture: true });
+  try { window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => applySize()); } catch {}
+  try { chrome.storage.onChanged.addListener((ch, area) => { // tint sliders and theme, live
+    if (area !== "sync" || !host) return;
+    let any = false;
+    for (const k of ["glassLight", "glassDark", "theme"]) if (ch[k]) { settings[k] = ch[k].newValue; any = true; }
+    if (any) applySize();
+  }); } catch {}
+
+  // The Allo typeface, from the extension (a FontFace from bytes isn't blocked by the page's CSP).
+  let fontAsked = false;
+  function loadFont() {
+    if (fontAsked) return;
+    fontAsked = true;
+    try { for (const f of document.fonts) if (f.family.replace(/"/g, "") === "SayIt Allo") return; } catch {}
+    try {
+      chrome.runtime.sendMessage({ type: "font" }).then((r) => {
+        if (!r || !r.b64) return;
+        const bin = Uint8Array.from(atob(r.b64), (c) => c.charCodeAt(0));
+        const f = new FontFace("SayIt Allo", bin.buffer, { weight: "100 900", style: "normal" });
+        return f.load().then(() => document.fonts.add(f));
+      }).catch(() => {});
+    } catch {}
+  }
+
   function applySize() {
     if (!host) return;
     host.classList.remove("light", "dark"); host.classList.add(themeName());
+    applyGlass();
     const v = SIZE_VARS[settings.size] || SIZE_VARS.l;
     host.style.setProperty("--w", v.w + "px");
     host.style.setProperty("--f", v.f + "px");
@@ -249,7 +348,11 @@
     const bar = root && root.querySelector(".bar");
     if (!bar) return;
     const b = settings.barBox;
-    if (!b) { bar.classList.remove("custom"); bar.style.cssText = ""; return; }
+    if (!b) { // back to the bottom middle (only the placement is cleared; the glass keeps its lens)
+      bar.classList.remove("custom");
+      for (const k of ["width", "left", "top", "transform", "bottom", "--ch"]) bar.style.removeProperty(k);
+      return;
+    }
     const vw = window.innerWidth, vh = window.innerHeight;
     const w = Math.max(320, Math.min(b.w || 600, vw - 16));
     bar.classList.add("custom");
@@ -264,8 +367,10 @@
     if (!host || !host.isConnected) {
       host = document.createElement("sayit-ui");
       root = host.attachShadow({ mode: "open" });
+      if (hasGlass()) SayItGlass.register();
       const st = document.createElement("style"); st.textContent = CSS; root.appendChild(st);
       (document.body || document.documentElement).appendChild(host);
+      loadFont();
     }
     applySize();
   }
@@ -325,6 +430,7 @@
       settings.barBox = { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(t ? t.getBoundingClientRect().height : settings.barBox.h) };
     }
     save({ barBox: settings.barBox });
+    setTimeout(() => sampleGlass(false), 150);
   };
   window.addEventListener("pointerup", endGesture, true);
   window.addEventListener("pointercancel", endGesture, true);
@@ -336,22 +442,29 @@
     clearToast();
     let bar = root.querySelector(".bar");
     if (!bar) {
-      bar = el("div", "bar");
+      bar = el("div", "bar sg");
       const row = el("div", "row");
       const size = el("span", "size");
       size.append(btn("", "A−", () => resize(-1), "Smaller"), btn("", "A+", () => resize(1), "Bigger"));
       row.append(el("span", "dot"), el("span", "status"), el("span", "chip"), size,
         btn("pill mode", "", cycleMode), btn("pill copy", "Copy", copyNow, "Copy the text so far"),
+        btn("pill tabsound", "🔊 Tab sound", toggleTabSound, "Also listen to this tab's sound: a meeting (Google Meet, Zoom, Teams in Chrome) or a video"),
         btn("act cancel", "Cancel", () => stop(true)), btn("act done", "Done", () => stop(false)));
       bar.append(row, el("div", "text"), el("div", "grip"));
       bar.querySelector(".grip").title = "Drag to resize";
       row.title = "Drag to move";
       root.appendChild(bar);
       placeBar();
+      applyGlass();
+      glassOpen();
     }
     bar.classList.toggle("working", state === "working");
     const status = bar.querySelector(".status");
-    if (state !== "working") status.textContent = listenStatus || "Listening…";
+    if (state !== "working") status.textContent = listenStatus || (transcriptOnly ? "Transcribing this tab…" : tabActive ? "Listening (you and this tab)…" : "Listening…");
+    const ts = bar.querySelector(".tabsound");
+    ts.style.display = useGroq ? "" : "none"; // the tab's sound needs the fast speech engine
+    ts.classList.toggle("on", tabActive);
+    ts.disabled = state === "working";
     const chip = bar.querySelector(".chip");
     const chipText = local ? "on this computer" : "";
     chip.textContent = chipText; chip.style.display = chipText ? "" : "none";
@@ -383,28 +496,42 @@
   function pill(msg, actions) {
     if (!settings.undoBar) return;
     ensureRoot(); clearUI();
-    const t = el("div", "toast pillbar");
+    const t = el("div", "toast pillbar sg");
     t.appendChild(el("span", "ok", "✓"));
     t.appendChild(el("span", "msg", msg));
     for (const [label, fn, title] of actions) t.appendChild(btn("link", label, () => { clearToast(); fn(); }, title));
     root.appendChild(t);
+    applyGlass();
     toastTimer = setTimeout(clearToast, 3000);
     t.addEventListener("mouseenter", () => clearTimeout(toastTimer));
     t.addEventListener("mouseleave", () => { toastTimer = setTimeout(clearToast, 1500); });
   }
   function toast(msg, actions = [], { error = false, ms = 7000 } = {}) {
     ensureRoot(); clearUI();
-    const t = el("div", "toast" + (error ? " err" : ""));
+    const t = el("div", "toast sg" + (error ? " err" : ""));
     t.appendChild(el("span", "msg", msg));
     for (const [label, fn] of actions) t.appendChild(btn("link", label, () => { clearToast(); fn(); }));
     t.appendChild(btn("link", "✕", clearToast, "Close"));
     root.appendChild(t);
+    applyGlass();
     toastTimer = setTimeout(clearToast, ms);
   }
   function save(obj) { try { chrome.storage.sync.set(obj); } catch {} }
   function resize(d) {
     const i = Math.max(0, Math.min(SIZES.length - 1, SIZES.indexOf(settings.size) + d));
     settings.size = SIZES[i]; save({ size: settings.size }); applySize();
+  }
+  // Tab sound (meetings, videos): mixed with your microphone, cut at pauses like your own voice.
+  async function toggleTabSound() {
+    const on = !tabActive;
+    if (!transcriptOnly) { settings.meetingAudio = on; save({ meetingAudio: on }); }
+    if (state === "listening" && useGroq) {
+      let r = null;
+      try { r = await timeout(chrome.runtime.sendMessage({ type: "tab-audio", on }), 6000); } catch (e) { r = { error: e.message }; }
+      if (r && r.error) { tabActive = false; listenStatus = "Couldn't hear this tab: " + r.error; }
+      else { tabActive = !!(r && r.tab); listenStatus = ""; }
+    }
+    renderBar();
   }
   function cycleMode() {
     const order = ["exact", "grammar", "polish", "rephrase"];
@@ -520,7 +647,7 @@
     return new Promise((resolve) => {
       reviewDone = (v) => { reviewDone = null; resolve(v); };
       ensureRoot(); clearUI();
-      const bar = el("div", "bar");
+      const bar = el("div", "bar sg");
       const row = el("div", "row");
       row.append(el("span", "status", "Check the changes"),
         btn("pill", "Copy", async (e) => { await copyText(after); }, "Copy the new text"),
@@ -536,6 +663,7 @@
       bar.append(row, t, el("div", "grip"));
       root.appendChild(bar);
       placeBar();
+      applyGlass();
     });
   }
   // same word-by-word comparison as shared.js (kept here because this script runs inside web pages)
@@ -571,26 +699,32 @@
     if (recorder && recorder.state !== "inactive") { try { recorder.stop(); } catch {} }
     stopMic(); recorder = null;
     if (useGroq) { try { chrome.runtime.sendMessage({ type: "capture-stop", cancel: true }).catch(() => {}); } catch {} }
-    useGroq = false; gSpeaking = false;
+    useGroq = false; gSpeaking = false; tabActive = false; transcriptOnly = false;
+    glassWatch(false);
     state = "idle";
   }
 
   async function start() {
-    if (!docsEl) { target = deepActive(); saveCaret(); }
+    if (transcriptOnly) target = null;
+    else if (!docsEl) { target = deepActive(); saveCaret(); }
     useGroq = false; gsegs = []; gSpeaking = false; gError = "";
     segments = []; interim = ""; stopRequested = false; cancelled = false; last = null; spec = null; netErrors = 0; micLost = false; listenStatus = ""; local = false;
     state = "listening"; lastSpeech = Date.now();
     try { settings = { ...DEFAULTS, ...(await chrome.storage.sync.get(DEFAULTS)) }; } catch {}
     if (settings.speech === "whisper") settings.speech = "groq"; // older setting name
+    if (transcriptOnly) settings.speech = "groq"; // a tab's sound needs the fast speech engine
     renderBar();
+    glassWatch(true);
     try { chrome.runtime.sendMessage({ type: "warm" }).catch(() => {}); } catch {}
 
     if (settings.speech === "groq") {
       let r = null;
-      try { r = await timeout(chrome.runtime.sendMessage({ type: "capture-start" }), 6000); } catch (e) { r = { error: e.message }; }
+      try { r = await timeout(chrome.runtime.sendMessage({ type: "capture-start", tab: transcriptOnly || !!settings.meetingAudio }), 6000); } catch (e) { r = { error: e.message }; }
       if (state !== "listening") { if (r && r.ok) chrome.runtime.sendMessage({ type: "capture-stop", cancel: true }).catch(() => {}); return; }
       if (r && r.ok) {
         useGroq = true;
+        tabActive = !!r.tab;
+        if (r.tabError) listenStatus = "Listening (couldn't hear this tab: " + r.tabError + ")";
         renderBar();
         startSilenceTimer();
         return;
@@ -599,6 +733,12 @@
         reset();
         toast("SayIt needs your permission to use the microphone. You only do this once.",
           [["Allow microphone", () => chrome.runtime.sendMessage({ type: "openMicPage" })]], { error: true, ms: 15000 });
+        return;
+      }
+      if (transcriptOnly) {
+        reset();
+        toast(r && r.error === "no-key" ? "Transcribing a tab needs a speech key: Groq (free), OpenAI or Gemini. Add one in SayIt settings."
+          : "Couldn't start transcribing this tab" + (r && r.error ? ": " + r.error : "."), r && r.error === "no-key" ? [["Open settings", () => chrome.runtime.sendMessage({ type: "openOptions" })]] : [], { error: true, ms: 12000 });
         return;
       }
       // No Groq key, or the recorder couldn't start: use Chrome's built-in speech instead.
@@ -754,6 +894,13 @@
         res = { ...res, text: pick };
       }
 
+      if (transcriptOnly) { // nowhere to type: the transcript goes to the clipboard
+        const ok = await copyText(res.text);
+        reset();
+        toast(ok ? "Transcript copied. Paste it anywhere (Ctrl+V)." + (res.note ? " " + res.note : "") : "Couldn't copy the transcript.", [], { error: !ok || !!res.note, ms: 8000 });
+        return;
+      }
+
       const before = textBeforeCaret();
       const prev = before.slice(-1);
       const lastReal = before.replace(/[ \t ]+$/, "").slice(-1);
@@ -835,9 +982,11 @@
     docsEl = null;
     if (a && (a.tagName === "IFRAME" || a.tagName === "FRAME")) return;
     if (!isEditable(a)) {
-      if (window === window.top) toast("Click inside a text box first, then tap SayIt (or press Alt+Shift+S).");
+      if (window === window.top) toast("Click inside a text box first, then tap SayIt (or press Alt+Shift+S). In a meeting or a video, SayIt can write down what's said instead.",
+        [["Transcribe this tab", () => { transcriptOnly = true; target = null; docsEl = null; start(); }]]);
       return;
     }
+    transcriptOnly = false;
     start();
   }
 

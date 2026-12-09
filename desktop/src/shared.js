@@ -19,7 +19,10 @@ var SAYIT_DEFAULTS = {
   samples: "",            // "Write like me": a few paragraphs of the person's own writing
   showChanges: false,     // show what changed before inserting (off by default, to stay fast)
   size: "l",              // "m" | "l" | "xl"
-  theme: "system"         // "system" | "light" | "dark" (the listening bar)
+  theme: "system",        // "system" | "light" | "dark" (the listening bar)
+  glassLight: 1,          // tint of the glass box in light mode (0..1.5, 1 = as designed)
+  glassDark: 1,           // tint of the glass box in dark mode
+  meetingAudio: false     // also capture the meeting's sound (Chrome: this tab; desktop: the computer's sound)
 };
 
 // Where new versions are published (used by the "update available" check).

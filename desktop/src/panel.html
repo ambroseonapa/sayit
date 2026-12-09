@@ -4,12 +4,19 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
 <style>
+  @font-face { font-family:"Allo"; src:url("fonts/AlloVariableFriendly.woff2") format("woff2"); font-weight:100 900; font-style:normal; font-display:swap; }
   html, body { margin:0; height:100%; overflow:hidden; user-select:none;
-    font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
-  body.dark  { --bg:#1c1f26; --fg:#f4f1ea; --muted:#8c8a85; --sub:#2c313c; --line:#3a404d; --textbg:#14161b; --text:#fbf8f2; --wait:#9a978f; --link:#ffb199; }
-  body.light { --bg:#ffffff; --fg:#1c1f26; --muted:#6b6862; --sub:#f3f0ea; --line:#e4dfd5; --textbg:#faf7f1; --text:#1c1f26; --wait:#8c8a85; --link:#c43d22; }
-  body { background:var(--bg); color:var(--fg); }
-  #panel { position:absolute; inset:0; display:flex; flex-direction:column; padding:10px 12px 8px; box-sizing:border-box; border:1px solid var(--line); border-radius:14px; }
+    font:15px/1.4 "Allo",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  /* Liquid glass (glass.js): the colour tokens come from the glass material's state. */
+  body { --fg:var(--sayg-ink); --muted:var(--sayg-ink2); --sub:var(--sayg-layer); --line:var(--sayg-stroke);
+    --textbg:var(--sayg-well); --text:var(--sayg-ink); --wait:var(--sayg-ink2); }
+  body.dark  { --link:#ffb199; }
+  body.light { --link:#c43d22; }
+  /* macOS draws real glass behind the window; elsewhere the window is the solid tint. */
+  html, body { background:transparent; }
+  body.solid { background:var(--sayg-solid); }
+  body { color:var(--fg); }
+  #panel { position:absolute; inset:0; display:flex; flex-direction:column; padding:10px 12px 8px; box-sizing:border-box; border-radius:14px; }
   body.mac #panel { border-radius:12px; }
 
   /* top bar: drag here to move the box */
@@ -26,7 +33,7 @@
   #meter { display:flex; gap:3px; align-items:center; height:16px; flex:none; }
   #meter i { width:3px; border-radius:2px; background:#ff8a6e; height:3px; transition:height .08s; }
   .icon { background:transparent; color:var(--muted); border:0; font:inherit; font-size:16px; line-height:1; width:26px; height:26px; border-radius:7px; cursor:pointer; flex:none; }
-  .icon:hover { background:var(--sub); color:var(--fg); }
+  .icon:hover { background:var(--sayg-layer-hover); color:var(--fg); }
   .size { display:inline-flex; border:1px solid var(--line); border-radius:999px; overflow:hidden; flex:none; }
   .size button { background:var(--sub); color:var(--fg); border:0; font:inherit; font-size:12px; padding:2px 8px; cursor:pointer; }
   .size button + button { border-left:1px solid var(--line); }
@@ -41,7 +48,9 @@
   /* bottom bar */
   .bottom { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
   .pill { background:var(--sub); color:var(--fg); border:1px solid var(--line); border-radius:999px; padding:4px 11px; font:inherit; font-size:12.5px; cursor:pointer; white-space:nowrap; }
-  .pill:hover { border-color:#ff5a3c; }
+  .pill:hover { border-color:#ff5a3c; background:var(--sayg-layer-hover); }
+  .pill.on { background:var(--sayg-layer-sel); border-color:var(--sayg-stroke); }
+  #status, #time, .hint, .wait, .foot, #cancel { mix-blend-mode:var(--sayg-blend, normal); }
   .grow { flex:1; }
   button.act { border:0; border-radius:9px; padding:7px 14px; font:inherit; font-weight:650; cursor:pointer; white-space:nowrap; }
   #done { background:#ff5a3c; color:#fff; } #done:hover { background:#ff7154; }
@@ -61,7 +70,7 @@
 </style>
 </head>
 <body class="dark ts-l">
-  <div id="panel">
+  <div id="panel" class="sg">
     <div class="top" id="top" title="Drag to move">
       <span class="dot"></span><span id="status">Listening…</span>
       <span id="meter"></span><span id="time">0:00</span>
@@ -72,6 +81,7 @@
     <div class="bottom">
       <button class="pill" id="mode" title="Change what happens to your words"></button>
       <button class="pill" id="copy" title="Copy the text">Copy</button>
+      <button class="pill" id="meeting" title="Meeting sound: also write down what the meeting says (Zoom, Google Meet, Teams…), everything your computer plays. Click to switch on or off." aria-label="Meeting sound">🔊</button>
       <span class="grow"></span>
       <button class="act" id="cancel">Cancel</button>
       <button class="pill" id="mine" hidden title="Insert what you said, without the changes">Use my words</button>
@@ -80,6 +90,7 @@
     <div class="foot"><span id="hk"></span><a id="settings">Settings</a></div>
     <div id="grip" title="Drag to resize"></div>
   </div>
+<script src="glass.js"></script>
 <script src="panel.js"></script>
 </body>
 </html>

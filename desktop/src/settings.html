@@ -5,9 +5,14 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'">
 <title>SayIt settings</title>
 <style>
+  @font-face { font-family:"Allo"; src:url("fonts/AlloVariableFriendly.woff2") format("woff2"); font-weight:100 900; font-style:normal; font-display:swap; }
+  .glassRow { display:flex; align-items:center; gap:12px; margin:6px 0; }
+  .glassRow span { min-width:90px; font-size:13.5px; }
+  .glassRow input { flex:1; accent-color:var(--accent); }
+  .glassRow output { min-width:3.2em; text-align:right; font-variant-numeric:tabular-nums; color:var(--muted); font-size:13.5px; }
   :root { --ink:#1c1f26; --muted:#6b6862; --line:#e4dfd5; --bg:#faf7f1; --card:#fff; --accent:#e8492b; --ok:#1f7a3f; }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 "Allo",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
   main { max-width:600px; margin:0 auto; padding:26px 20px 40px; }
   h1 { font-size:26px; margin:0 0 2px; display:flex; align-items:center; gap:10px; }
   h1 img { width:36px; height:36px; }
@@ -120,6 +125,7 @@
     <label class="f" for="hotkey">Shortcut to start / stop</label>
     <input type="text" id="hotkey" readonly title="Click, then press the keys you want">
     <p class="small" id="hkMsg">Click the box, then press the keys you want (e.g. Ctrl+Shift+Space).</p>
+    <label class="opt"><input type="checkbox" id="meetingAudio"><div><b>Also capture the meeting's sound</b><span>For Zoom, Google Meet, Teams or any call: SayIt writes down what the other people say as well as you, everything your computer plays. You can also switch it on and off with the <b>🔊</b> button on the box. Wear headphones if you can, so your microphone doesn't hear the meeting twice. On a Mac, allow SayIt once under System Settings › Privacy &amp; Security › Screen &amp; System Audio Recording.</span></div></label>
     <label class="opt"><input type="checkbox" id="showBubble"><div><b>Show the floating mic button</b><span>Turn off if you only use the shortcut.</span></div></label>
   </section>
 
@@ -131,6 +137,10 @@
       <label><input type="radio" name="theme" value="light"> Light</label>
       <label><input type="radio" name="theme" value="dark"> Dark</label>
     </div>
+    <label class="f">Glass tint</label>
+    <div class="glassRow"><span>Light mode</span><input type="range" id="glassLight" min="0" max="1.5" step="0.05"><output id="glassLightOut"></output></div>
+    <div class="glassRow"><span>Dark mode</span><input type="range" id="glassDark" min="0" max="1.5" step="0.05"><output id="glassDarkOut"></output></div>
+    <p class="small">How much tint the glass box has. On a Mac the box is real glass over what's behind it; on Windows it is the glass colour, solid.</p>
     <label class="f">Where the box opens</label>
     <div class="sizes">
       <label><input type="radio" name="panelPlace" value="typing"> Where I'm typing</label>

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, globalShortcut, ipcMain, screen, Tray, Menu, nativeImage, nativeTheme, session, systemPreferences, shell, Notification } = require("electron");
+const { app, BrowserWindow, globalShortcut, ipcMain, screen, Tray, Menu, nativeImage, nativeTheme, session, systemPreferences, shell, Notification, desktopCapturer } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const core = require("./core.js");
@@ -24,6 +24,9 @@ app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion,IntensiveWakeUpThrottling");
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 app.commandLine.appendSwitch("disable-renderer-backgrounding");
+// Meeting sound on a Mac: the computer's sound ("loopback") comes through ScreenCaptureKit, which
+// these Chromium features switch on (macOS 13 and newer). Windows has it built in.
+if (process.platform === "darwin") app.commandLine.appendSwitch("enable-features", "MacLoopbackAudioForScreenShare,MacSckSystemAudioLoopbackOverride");
 app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
 
 // ---------- settings ----------
@@ -64,14 +67,22 @@ function debugLog(msg) {
     fs.appendFileSync(f, new Date().toISOString() + "  " + msg + "\n");
   } catch {}
 }
+// Liquid glass: on a Mac the box sits on real system glass (vibrancy). Windows only draws its glass
+// on windows with a frame, and the box has none, so there (and with "Reduce transparency") the box
+// is the glass tint as a solid colour, with the glass rim and light.
+const glassMode = () => (isMac && !nativeTheme.prefersReducedTransparency ? "native" : "solid");
+const panelBg = () => (glassMode() === "native" ? "#00000000" : themeResolved() === "dark" ? "#141418" : "#ececf1");
+function syncThemeSource() { // so the Mac's glass is light or dark like the box, not like the system
+  try { const t = settings.theme === "light" || settings.theme === "dark" ? settings.theme : "system"; if (nativeTheme.themeSource !== t) nativeTheme.themeSource = t; } catch {}
+}
 const themeResolved = () => (settings.theme === "light" ? "light" : settings.theme === "dark" ? "dark" : nativeTheme.shouldUseDarkColors ? "dark" : "light");
 const publicSettings = () => {
   const { keys, ...rest } = settings;
-  return { ...rest, hasKey: core.speechKey(settings), themeResolved: themeResolved() };
+  return { ...rest, hasKey: core.speechKey(settings), themeResolved: themeResolved(), glassMode: glassMode() };
 };
 function broadcast() {
   for (const w of [button, panel]) if (w && !w.isDestroyed()) w.webContents.send("settings", publicSettings());
-  if (panel && !panel.isDestroyed()) panel.setBackgroundColor(themeResolved() === "dark" ? "#1c1f26" : "#ffffff");
+  if (panel && !panel.isDestroyed()) panel.setBackgroundColor(panelBg());
 }
 
 // ---------- windows ----------
@@ -122,7 +133,8 @@ function createPanel() {
     width: settings.panelW, height: settings.panelH, minWidth: PANEL_MIN.w, minHeight: PANEL_MIN.h,
     resizable: true, hasShadow: true, roundedCorners: true,
     focusable: true, // a normal, clickable window (see paste.js: SayIt goes back to your app before typing)
-    backgroundColor: themeResolved() === "dark" ? "#1c1f26" : "#ffffff"
+    backgroundColor: panelBg(),
+    ...(glassMode() === "native" ? { vibrancy: "popover", visualEffectState: "active" } : {})
   });
   panel.loadFile(path.join(__dirname, "panel.html"));
   panel.webContents.on("render-process-gone", (_e, d) => recoverPanel("crashed (" + (d && d.reason) + ")"));
@@ -279,6 +291,7 @@ ipcMain.handle("settings:set", (_e, patch) => {
   if ("panelW" in patch || "panelH" in patch) {
     if (panel && panel.isVisible()) { const b = panel.getBounds(); panel.setBounds(clampToScreen({ ...b, width: settings.panelW, height: settings.panelH })); }
   }
+  if ("theme" in patch) syncThemeSource();
   broadcast();
   return { ok: true, hotkeyOk, settings: publicSettings() };
 });
@@ -499,8 +512,16 @@ app.whenReady().then(() => {
   if (!gotLock) return;
   loadSettings();
   if (isMac && app.dock) app.dock.hide();
-  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === "media"));
-  session.defaultSession.setPermissionCheckHandler((_wc, perm) => perm === "media");
+  syncThemeSource();
+  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === "media" || perm === "display-capture"));
+  session.defaultSession.setPermissionCheckHandler((_wc, perm) => perm === "media" || perm === "display-capture");
+  // Meeting sound: the box asks for the screen with audio; SayIt answers with the whole screen and
+  // the computer's sound ("loopback"), without a picker. Only the sound is used.
+  session.defaultSession.setDisplayMediaRequestHandler((_req, cb) => {
+    desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 0, height: 0 } })
+      .then((s) => { if (!s.length) return cb({}); cb({ video: s[0], audio: "loopback" }); })
+      .catch((e) => { debugLog("meeting sound: " + e.message); cb({}); });
+  });
   createButton();
   createPanel();
   buildTray();
@@ -573,6 +594,7 @@ function runTest() {
       await new Promise((r) => setTimeout(r, 300)); settingsWin.webContents.capturePage().then((img) => fs.writeFileSync(TEST + ".update.png", img.toPNG())); } }, 4000);
   }
   for (const k of ["theme", "textSize", "bubbleSize", "panelPlace"]) if (process.env["SAYIT_" + k.toUpperCase()]) settings[k] = process.env["SAYIT_" + k.toUpperCase()];
+  if (process.env.SAYIT_MEETING) settings.meetingAudio = true;
   button.setBounds(buttonBounds()); broadcast();
   const shot = (w, name) => w.webContents.capturePage().then((img) => fs.writeFileSync(TEST + "." + name + ".png", img.toPNG()));
   const how = process.env.SAYIT_HOW || "hotkey";

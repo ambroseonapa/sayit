@@ -8,10 +8,15 @@
   #btn { position:absolute; left:4px; top:4px; width:calc(100vw - 8px); height:calc(100vh - 8px); border-radius:50%;
     background:var(--bg); display:grid; place-items:center; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,.35); transition:transform .12s, background .2s; }
   #btn:hover { transform:scale(1.06); }
-  #btn svg { width:46%; height:46%; }
+  #btn svg { width:46%; height:46%; position:relative; }
   body.dark { --bg:#1c1f26; --ring:#3a404d; }
   body.light { --bg:#ffffff; --ring:#e4dfd5; }
   body.light #btn { box-shadow:0 4px 14px rgba(0,0,0,.18), inset 0 0 0 1px var(--ring); }
+  /* glass rim and inner light (the desktop can't see behind the button, so the tint stays solid) */
+  #btn::before { content:""; position:absolute; inset:0; border-radius:50%; pointer-events:none;
+    background:radial-gradient(130% 130% at 0% 0%, rgb(255 255 255 / var(--glow)), rgb(255 255 255 / 0) 55%);
+    box-shadow:inset 1.5px 1.5px 1px -1px rgb(255 255 255 / .95), inset -1.5px -1.5px 1px -1px rgb(255 255 255 / .5), inset 0 0 0 .5px rgb(255 255 255 / .3); }
+  body.dark { --glow:.10; } body.light { --glow:.30; }
   body.rec #btn { background:#ff5a3c; }
   body.rec #btn svg * { fill:#fff; stroke:#fff; }
   body.rec #btn rect { fill:#fff; }

@@ -93,6 +93,13 @@ Prefer not to install? Use the **[portable zip][winzip]**: unzip it anywhere and
 
 There is no time limit. Talk for as long as you like; if the internet drops for a moment, SayIt reconnects and keeps listening.
 
+### Writing down a meeting
+
+SayIt can also listen to a meeting (Zoom, Google Meet, Teams) and write down what everyone says, as quickly as your own words.
+- **Desktop app:** while the box is open, press **🔊** on it (or switch on *Also capture the meeting's sound* in settings). SayIt hears everything your computer plays, plus you. Press **Done** to type the transcript, or **Copy**. On a Mac, allow SayIt once under **System Settings → Privacy & Security → Screen & System Audio Recording**.
+- **Chrome:** press **🔊 Tab sound** on the box to also hear the tab you're in. In a meeting tab (where there's no text box), tap SayIt and choose **Transcribe this tab**; when you press **Done** the transcript is copied, ready to paste.
+- Wear headphones if you can, so your microphone doesn't hear the meeting twice. Meeting sound needs a speech key (Groq is free).
+
 | The desktop mic button | The desktop app while you speak |
 |---|---|
 | ![](docs/images/desktop-button.png) | ![](docs/images/desktop-listening.png) |
@@ -123,6 +130,8 @@ There is no time limit. Talk for as long as you like; if the internet drops for 
 - **Fast and accurate (Groq)**, recommended: the same engine as the desktop app. Your words appear each time you pause, it handles accents and names well, and the text is ready almost as soon as you press Done.
 - **Chrome's built-in**: no key needed. Words appear as you speak, but it can lag on slow internet.
 - **On this computer**: works without internet, usually less accurate.
+
+**Glass tint** (Appearance): the box is clear glass that takes its colour from what's behind it. One slider for light mode and one for dark mode set how much tint it has (100% is as designed; less is clearer, more is calmer over busy pages).
 
 **Names and words SayIt should know**: add names and local words (for example *Okidi, Oyam, Makerere*) so they are always spelled right.
 
@@ -163,10 +172,12 @@ SayIt has no server of its own and collects nothing about you. Your keys are sto
 | Your voice, **Fast and accurate** / desktop app | Groq (or OpenAI, if that's the key you use) |
 | Your voice, Chrome's **built-in** speech | Google's speech service (built into Chrome) |
 | Your voice, **On this computer** | Nowhere, it stays on your computer |
+| A meeting's sound, when you switch on **🔊** | The same speech service as your voice |
+| Glass look (Chrome) | Nowhere. SayIt looks at a small picture of the page under the box, on your computer, to pick the text colour |
 | Your text, for grammar fixing | The AI provider you chose (Groq by default), or LanguageTool in free mode |
 | Update check | GitHub, once a day (just asks for the latest version number) |
 
-Don't dictate passwords or anything you wouldn't send to these services.
+Only record meetings when the people in them agree to it. Don't dictate passwords or anything you wouldn't send to these services.
 
 ---
 
@@ -214,6 +225,8 @@ npm start
 That's all. GitHub Actions notices the new version, builds the Chrome zip, the Windows installer and both Mac apps (about 10–15 minutes), and publishes the release with the files attached. Everyone's SayIt then shows the update. Pushes that don't change the version don't build anything. You can follow the build in the **Actions** tab.
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+
+The typeface is [Allo](https://allo.joshpuckett.me) by Josh Puckett, under the SIL Open Font License (`fonts/OFL.txt`).
 
 ## License
 

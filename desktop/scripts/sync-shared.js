@@ -5,3 +5,6 @@ const path = require("path");
 const from = path.join(__dirname, "..", "..", "extension", "shared.js");
 const to = path.join(__dirname, "..", "src", "shared.js");
 if (fs.existsSync(from)) { fs.copyFileSync(from, to); console.log("shared.js synced from extension/"); }
+// The liquid glass material (glass.js) is shared the same way.
+const g1 = path.join(__dirname, "..", "..", "extension", "glass.js"), g2 = path.join(__dirname, "..", "src", "glass.js");
+if (fs.existsSync(g1)) { fs.copyFileSync(g1, g2); console.log("glass.js synced from extension/"); }

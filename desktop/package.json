@@ -1,7 +1,7 @@
 {
   "name": "sayit-desktop",
   "productName": "SayIt",
-  "version": "0.8.7",
+  "version": "0.9.0",
   "description": "Speak and your words are typed into any app, with the grammar fixed.",
   "main": "src/main.js",
   "author": "ambroseonapa",
@@ -46,7 +46,8 @@
       "identity": null,
       "extendInfo": {
         "NSMicrophoneUsageDescription": "SayIt listens to your voice to type what you say.",
-        "LSUIElement": true
+        "LSUIElement": true,
+        "NSAudioCaptureUsageDescription": "SayIt listens to your meeting's sound (Zoom, Meet, Teams) to write down what is said, when you switch on Meeting sound."
       }
     },
     "directories": {

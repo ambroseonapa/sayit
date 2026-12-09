@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.0
+**Both**
+- **Write down meetings**: SayIt can now listen to a meeting (Zoom, Google Meet, Teams) as well as to you, and writes down what everyone says, piece by piece at each pause, as fast as your own dictation.
+  - Desktop app: press **🔊** on the box (or tick *Also capture the meeting's sound* in settings). SayIt hears everything your computer plays. On a Mac, allow SayIt once under System Settings › Privacy & Security › Screen & System Audio Recording.
+  - Chrome: press **🔊 Tab sound** on the box to also hear the tab you're in (a meeting or a video). On a meeting page with no text box, tap SayIt and choose **Transcribe this tab**: the transcript is copied when you press Done.
+  - Wear headphones if you can, so your microphone doesn't hear the meeting twice.
+- **New look: liquid glass.** The listening box and its pop-ups are clear glass that takes its colour from what's behind it, with a thick rim and soft light. It adapts to the page behind it (dark or light text, more tint over busy pages) so your words stay easy to read. Two new sliders under Appearance set how much tint the glass has, one for light and one for dark mode. With "Reduce transparency" or high contrast on, the box is solid.
+  - Chrome: real glass over the web page.
+  - Mac: real glass over your desktop. Windows: Windows only draws glass on windows with a title bar, so there the box is the glass colour, solid, with the same rim and light.
+- **New typeface**: SayIt now uses [Allo](https://allo.joshpuckett.me) by Josh Puckett (SIL Open Font License).
+
 ## 0.8.7
 **Desktop app (Windows)**
 - Fixed at the root: **the box stopped responding to clicks** (✕, Done, Copy, dragging) while `Alt+Shift+D` still worked. The box was made so it never takes focus, so your cursor stayed in your app, and Windows sometimes ignores clicks on that kind of window. The box is now a normal window you can always click. SayIt remembers which app you were typing in and switches back to it before it types your words (and when you cancel).

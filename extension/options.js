@@ -40,6 +40,8 @@ async function load() {
   $("tone").value = S.tone || "natural";
   $("samples").value = S.samples || "";
   $("showChanges").checked = !!S.showChanges;
+  $("meetingAudio").checked = !!S.meetingAudio;
+  for (const id of ["glassLight", "glassDark"]) showGlass(id, S[id] == null ? 1 : S[id]);
   $("ver").textContent = "v" + chrome.runtime.getManifest().version;
   const { update } = await chrome.storage.local.get("update");
   showUpdate(update);
@@ -64,6 +66,12 @@ $("autoStop").addEventListener("change", () => setSync({ autoStop: Number($("aut
 $("tone").addEventListener("change", () => setSync({ tone: $("tone").value }));
 $("samples").addEventListener("change", () => setSync({ samples: $("samples").value.trim().slice(0, 3000) }));
 $("showChanges").addEventListener("change", () => setSync({ showChanges: $("showChanges").checked }));
+$("meetingAudio").addEventListener("change", () => setSync({ meetingAudio: $("meetingAudio").checked }));
+function showGlass(id, v) { $(id).value = String(v); $(id + "Out").textContent = Math.round(Number(v) * 100) + "%"; }
+for (const id of ["glassLight", "glassDark"]) {
+  $(id).addEventListener("input", () => showGlass(id, $(id).value));
+  $(id).addEventListener("change", () => setSync({ [id]: Number($(id).value) }));
+}
 for (const id of ["spokenPunct", "autoPunct", "undoBar", "fillers"]) $(id).addEventListener("change", () => setSync({ [id]: $(id).checked }));
 
 $("provider").addEventListener("change", async () => { await saveKey(); setSync({ provider: $("provider").value }); showProvider(); });

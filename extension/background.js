@@ -4,7 +4,7 @@ importScripts("shared.js");
 chrome.action.onClicked.addListener(async (tab) => {
   if (!tab || !tab.id) return;
   try {
-    await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["content.js"] });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["glass.js", "content.js"] });
     await chrome.scripting.executeScript({
       target: { tabId: tab.id, allFrames: true },
       func: () => window.__sayit && window.__sayit.toggle()
@@ -79,7 +79,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     return;
   }
   // page -> background
-  if (msg && msg.type === "capture-start") { captureStart(_sender).then(reply, (e) => reply({ error: e.message })); return true; }
+  if (msg && msg.type === "capture-start") { captureStart(_sender, msg.tab).then(reply, (e) => reply({ error: e.message })); return true; }
+  if (msg && msg.type === "tab-audio") { tabAudio(msg.on).then(reply, (e) => reply({ error: e.message })); return true; }
+  if (msg && msg.type === "glass-sample") { sampleTab(_sender, msg.points, msg.vw).then(reply, () => reply(null)); return true; }
+  if (msg && msg.type === "font") { fontB64().then((b64) => reply({ b64 }), () => reply(null)); return true; }
   if (msg && msg.type === "capture-stop") {
     chrome.runtime.sendMessage({ target: "offscreen", type: msg.cancel ? "cancel" : "stop" })
       .then((r) => { if (msg.cancel) cap = null; reply(r || { count: 0 }); }, () => reply({ count: 0 }));
@@ -327,14 +330,67 @@ function promptSoFar() {
   if (!cap) return "";
   return [...cap.texts.entries()].sort((a, b) => a[0] - b[0]).map((e) => e[1]).join(" ").slice(-300);
 }
-async function captureStart(sender) {
+async function captureStart(sender, wantTab) {
   const s = await getSettings();
   if (!(s.keys && (s.keys.groq || s.keys.openai || s.keys.gemini))) return { error: "no-key" };
   cap = { tabId: sender.tab.id, frameId: sender.frameId || 0, texts: new Map(), lang: s.lang };
   await ensureOffscreen();
-  const r = await chrome.runtime.sendMessage({ target: "offscreen", type: "start" });
+  let tabStreamId = null, tabError = "";
+  if (wantTab) { try { tabStreamId = await tabStream(cap.tabId); } catch (e) { tabError = tabErrText(e); } }
+  const r = await chrome.runtime.sendMessage({ target: "offscreen", type: "start", tabStreamId });
   if (r && r.error) { cap = null; return r; }
-  return { ok: true };
+  return { ok: true, tab: !!(r && r.tab), tabError: tabError || (r && r.tabError) || "" };
+}
+
+// ---------- the tab's sound (meetings, videos) ----------
+// Chrome hands the tab's audio to the hidden recorder page, which mixes it with your microphone
+// and keeps playing it to you. Only for the tab you started SayIt in.
+function tabStream(tabId) {
+  return chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
+}
+function tabErrText(e) {
+  const m = String((e && e.message) || e);
+  if (/active stream/i.test(m)) return "another app is already recording this tab";
+  if (/invoked|permission/i.test(m)) return "tap the SayIt icon on this tab first";
+  return m;
+}
+async function tabAudio(on) {
+  if (!cap) return { error: "not listening" };
+  if (!on) { await chrome.runtime.sendMessage({ target: "offscreen", type: "tab-off" }); return { ok: true, tab: false }; }
+  let id;
+  try { id = await tabStream(cap.tabId); } catch (e) { return { error: tabErrText(e) }; }
+  const r = await chrome.runtime.sendMessage({ target: "offscreen", type: "tab-on", tabStreamId: id });
+  return r && r.error ? { error: r.error } : { ok: true, tab: true };
+}
+
+// ---------- glass: what is behind the listening box ----------
+// A small screenshot of the visible tab (allowed because you tapped SayIt on it), read at a few points.
+async function sampleTab(sender, points, vw) {
+  if (!sender.tab || !sender.tab.active || !Array.isArray(points)) return null;
+  const url = await chrome.tabs.captureVisibleTab(sender.tab.windowId, { format: "jpeg", quality: 40 });
+  const bmp = await createImageBitmap(await (await fetch(url)).blob());
+  const S = 4, cw = Math.max(1, Math.ceil(bmp.width / S)), ch = Math.max(1, Math.ceil(bmp.height / S));
+  const cv = new OffscreenCanvas(cw, ch), g = cv.getContext("2d");
+  g.drawImage(bmp, 0, 0, cw, ch);
+  const data = g.getImageData(0, 0, cw, ch).data;
+  const k = bmp.width / (vw || bmp.width) / S; // page pixels -> canvas pixels
+  const colors = points.slice(0, 40).map(([x, y]) => {
+    const px = Math.max(0, Math.min(cw - 1, Math.round(x * k))), py = Math.max(0, Math.min(ch - 1, Math.round(y * k)));
+    const o = (py * cw + px) * 4;
+    return [data[o], data[o + 1], data[o + 2]];
+  });
+  return { colors };
+}
+
+// ---------- the Allo typeface for the listening box ----------
+let fontCache = null;
+async function fontB64() {
+  if (fontCache) return fontCache;
+  const buf = new Uint8Array(await (await fetch(chrome.runtime.getURL("fonts/AlloVariableFriendly.woff2"))).arrayBuffer());
+  let s = ""; const CH = 0x8000;
+  for (let i = 0; i < buf.length; i += CH) s += String.fromCharCode.apply(null, buf.subarray(i, i + CH));
+  fontCache = btoa(s);
+  return fontCache;
 }
 async function onSegment(m) {
   if (!cap) return;

@@ -5,9 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SayIt settings</title>
 <style>
+  @font-face { font-family:"Allo"; src:url("fonts/AlloVariableFriendly.woff2") format("woff2"); font-weight:100 900; font-style:normal; font-display:swap; }
   :root { --ink:#1c1f26; --muted:#6b6862; --line:#e4dfd5; --bg:#faf7f1; --card:#fff; --accent:#e8492b; --ok:#1f7a3f; }
   * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 "Allo",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
   main { max-width:680px; margin:0 auto; padding:40px 20px 60px; }
   h1 { font-size:30px; margin:0 0 4px; display:flex; align-items:center; gap:12px; }
   h1 img { width:42px; height:42px; }
@@ -45,6 +46,10 @@
   .sizes { display:flex; gap:10px; flex-wrap:wrap; }
   .sizes label { border:1px solid var(--line); border-radius:10px; padding:8px 14px; cursor:pointer; display:flex; gap:8px; align-items:center; }
   .sizes input { accent-color:var(--accent); }
+  .glassRow { display:flex; align-items:center; gap:12px; margin:6px 0; }
+  .glassRow span { min-width:96px; font-size:14px; }
+  .glassRow input { flex:1; accent-color:var(--accent); }
+  .glassRow output { min-width:3.2em; text-align:right; font-variant-numeric:tabular-nums; color:var(--muted); font-size:14px; }
 </style>
 </head>
 <body>
@@ -143,6 +148,7 @@
       <option value="3">After 3 seconds of silence</option>
       <option value="5">After 5 seconds of silence</option>
     </select>
+    <label class="opt"><input type="checkbox" id="meetingAudio"><div><b>Also listen to the tab's sound <small>(meetings, videos)</small></b><span>For Google Meet, Zoom or Teams in Chrome, or a video: SayIt writes down what the other people say as well as you. Needs Fast and accurate speech. You can also switch it on and off with <b>🔊 Tab sound</b> on the box. On a meeting page with no text box, tap SayIt and choose <b>Transcribe this tab</b>: the transcript is copied when you press Done. Wear headphones if you can, so your microphone doesn't hear the meeting twice.</span></div></label>
     <label class="opt"><input type="checkbox" id="spokenPunct"><div><b>Spoken punctuation</b><span>Say "comma", "full stop", "question mark", "new line" to type them.</span></div></label>
     <label class="opt"><input type="checkbox" id="autoPunct"><div><b>Full stop when I pause</b><span>Free mode only. (AI mode punctuates by itself.)</span></div></label>
   </section>
@@ -155,6 +161,10 @@
       <label><input type="radio" name="theme" value="light"> Light</label>
       <label><input type="radio" name="theme" value="dark"> Dark</label>
     </div>
+    <label class="f">Glass tint</label>
+    <div class="glassRow"><span>Light mode</span><input type="range" id="glassLight" min="0" max="1.5" step="0.05"><output id="glassLightOut"></output></div>
+    <div class="glassRow"><span>Dark mode</span><input type="range" id="glassDark" min="0" max="1.5" step="0.05"><output id="glassDarkOut"></output></div>
+    <p class="small">The box is clear glass that takes its colour from the page behind it. More tint makes it calmer and easier to read over busy pages; at 0 only the blur and the rim are left.</p>
     <label class="f">Size</label>
     <div class="sizes">
       <label><input type="radio" name="size" value="m"> Medium</label>
