@@ -22,7 +22,8 @@ var SAYIT_DEFAULTS = {
   theme: "system",        // "system" | "light" | "dark" (the listening bar)
   glassLight: 1,          // tint of the glass box in light mode (0..1.5, 1 = as designed)
   glassDark: 1,           // tint of the glass box in dark mode
-  meetingAudio: false     // also capture the meeting's sound (Chrome: this tab; desktop: the computer's sound)
+  meetingAudio: false,    // also capture the meeting's sound (Chrome: this tab; desktop: the computer's sound)
+  saveHistory: false      // keep a copy of everything said (History), only on this computer
 };
 
 // Where new versions are published (used by the "update available" check).

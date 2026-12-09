@@ -7,6 +7,7 @@ let stream = null, ctx = null, node = null, src = null, recorder = null, chunks 
 let mix = null;                                   // your microphone and the tab's sound, mixed
 let tabStream = null, tabSrc = null, playCtx = null; // the tab's sound (meetings, videos)
 let cur = null, noise = 0.004, seq = 0, frames = 0, running = false;
+let lastEnd = 0; // when the last piece's talking ended (for paragraphs in meeting transcripts)
 
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (!msg || msg.target !== "offscreen") return;
@@ -59,7 +60,7 @@ function onFrame(f) {
     }
     if (cur.speech < 5) return;
   }
-  if (!cur.told) { cur.told = true; send({ type: "speaking" }); }
+  if (!cur.told) { cur.told = true; cur.startAt = Date.now() - 100; send({ type: "speaking" }); }
   const secs = cur.frames.length * FRAME / RATE;
   // Send a piece when you pause. Speech-to-text hears better with whole sentences, so a short
   // pause (0.6 s) only counts after 4 s of talking; before that we wait for a longer pause (1.2 s).
@@ -71,7 +72,9 @@ function cut() {
   const c = cur; cur = null;
   if (!c || c.speech < 8) return false;
   const keep = c.frames.length - Math.max(0, c.silence - 15);
-  send({ type: "seg", id: ++seq, audio: b64(wav(c.frames.slice(0, keep))), mime: "audio/wav" });
+  const gap = lastEnd && c.startAt ? c.startAt - lastEnd : 0; // silence before this piece, in ms
+  lastEnd = Date.now() - c.silence * 20;
+  send({ type: "seg", id: ++seq, audio: b64(wav(c.frames.slice(0, keep))), mime: "audio/wav", gap });
   return true;
 }
 
@@ -113,7 +116,7 @@ async function tabOff(restoreMic) {
 async function start(tabStreamId) {
   await stop(true);
   stream = await navigator.mediaDevices.getUserMedia(micConstraints(!!tabStreamId)); // no browser noise filter: it cuts off word endings, and Whisper copes with background noise itself
-  running = true; cur = null; noise = 0.004; seq = 0; frames = 0; chunks = [];
+  running = true; cur = null; noise = 0.004; seq = 0; frames = 0; chunks = []; lastEnd = 0;
   // Backup: a plain recording of everything, used only if the live cutting gets no audio.
   try {
     recorder = new MediaRecorder(stream, MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? { mimeType: "audio/webm;codecs=opus", audioBitsPerSecond: 32000 } : undefined);

@@ -59,7 +59,7 @@
   .foot { margin-top:4px; font-size:11.5px; color:var(--muted); display:flex; justify-content:space-between; gap:8px; padding-right:14px; }
   .foot a { color:var(--link); cursor:pointer; }
   /* with meeting sound on: which sounds SayIt hears; the dot lights up while sound comes in */
-  .foot .src { white-space:nowrap; }
+  .foot .src, .foot .links { white-space:nowrap; }
   .foot .src i { display:inline-block; width:7px; height:7px; border-radius:50%; background:currentColor; opacity:.3; vertical-align:middle; transition:background .1s, opacity .1s; }
   .foot .src i.live { background:#3fbf6b; opacity:1; }
 
@@ -91,7 +91,7 @@
       <button class="pill" id="mine" hidden title="Insert what you said, without the changes">Use my words</button>
       <button class="act" id="done">Done</button>
     </div>
-    <div class="foot"><span id="hk"></span><a id="settings">Settings</a></div>
+    <div class="foot"><span id="hk"></span><span class="links"><a id="history" title="History: what SayIt kept of what you said">🕘 History</a> · <a id="settings">Settings</a></span></div>
     <div id="grip" title="Drag to resize"></div>
   </div>
 <script src="glass.js"></script>

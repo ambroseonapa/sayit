@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.2
+**Both**
+- **History (off by default)**: switch on *Keep a copy of what I say* in settings and SayIt keeps what you said, only on your computer. It saves while you talk, so nothing is lost if the box closes, the app crashes or the internet drops, and you can copy a meeting's transcript later. Open it with **🕘** on the box (Chrome: after Done; desktop app: **🕘 History** at the bottom of the box, or the tray menu). Copy or delete any entry, or **Delete all**.
+- **Easier-to-read meeting transcripts**: when a meeting goes quiet for more than 3 seconds, the next words start a new paragraph. Dictation is unchanged.
+
 ## 0.9.1
 **Desktop app**
 - **Easy to see that SayIt hears both you and the meeting**: with meeting sound on, the box says **You + meeting**, and the line under the buttons shows **🎙 You ● · 🔊 Meeting ●**. Each dot lights up green while that sound is coming in, so you can check the meeting is really being heard.

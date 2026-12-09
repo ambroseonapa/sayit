@@ -67,6 +67,7 @@ $("copy").addEventListener("click", async () => {
 $("cancel").addEventListener("click", () => cancel());
 $("close").addEventListener("click", () => cancel());
 $("settings").addEventListener("click", () => api.openSettings());
+$("history").addEventListener("click", () => api.openHistory());
 $("smaller").addEventListener("click", () => setTextSize(-1));
 $("bigger").addEventListener("click", () => setTextSize(1));
 $("mode").addEventListener("click", () => {
@@ -199,7 +200,7 @@ function setState(s, msg) {
 }
 function paintText() {
   const t = $("text");
-  const done = segs.filter((x) => x.status === "done" && x.text).map((x) => x.text).join(" ");
+  const done = joined();
   const pending = segs.some((x) => x.status === "pending") || (cur && cur.speech > 5);
   // Only follow the newest words if you're already at the bottom. If you scrolled up to
   // read something, stay there.
@@ -209,7 +210,7 @@ function paintText() {
   if (pending) { const w = document.createElement("span"); w.className = "wait"; w.textContent = (done ? " " : "") + "…"; t.appendChild(w); }
   if (!done && !pending) { const h = document.createElement("span"); h.className = "hint"; h.textContent = (meetingNote ? meetingNote + " " : "") + "Start speaking. Your words appear here each time you pause."; t.appendChild(h); }
   t.scrollTop = atBottom ? t.scrollHeight : keep;
-  api.panelText(done); // kept safe in the app, in case the box ever stops responding
+  api.panelText(done, meetingOn); // kept safe in the app, in case the box ever stops responding
 }
 let lastMeter = 0;
 function paintMeter(level) {
@@ -246,7 +247,7 @@ function onFrame(f) {
 
   if (!cur) cur = { frames: [], flags: [], speech: 0, silence: 0 };
   cur.frames.push(f); cur.flags.push(speaking);
-  if (speaking) { cur.speech++; cur.silence = 0; } else cur.silence++;
+  if (speaking) { cur.speech++; cur.silence = 0; cur.lastSpeak = Date.now(); if (!cur.firstSpeak) cur.firstSpeak = cur.lastSpeak; } else cur.silence++;
 
   const secs = cur.frames.length * FRAME / RATE;
   if (cur.speech < 5) {
@@ -270,7 +271,9 @@ function cutSegment() {
   if (!c || c.speech < 8) return; // too short to be words
   const keep = c.frames.length - Math.max(0, c.silence - 15); // trim long trailing silence
   const audio = wav(c.frames.slice(0, keep));
-  const seg = { id: ++segId, status: "pending", text: "" };
+  // In a meeting, a quiet gap of more than 3 s starts a new paragraph, so long transcripts are easy to read.
+  const seg = { id: ++segId, status: "pending", text: "", para: meetingOn && lastEnd > 0 && c.firstSpeak - lastEnd > 3000 };
+  lastEnd = c.lastSpeak || Date.now();
   segs.push(seg);
   paintText();
   const before = segs.filter((x) => x.status === "done").map((x) => x.text).join(" ").slice(-300);
@@ -358,7 +361,13 @@ function stopMic() {
 }
 
 // ---------- grammar while you speak ----------
-const fullText = () => segs.filter((x) => x.status === "done" && x.text).map((x) => x.text).join(" ").trim();
+let lastEnd = 0;
+function joined() {
+  let out = "";
+  for (const x of segs) if (x.status === "done" && x.text.trim()) out += (out ? (x.para ? "\n\n" : " ") : "") + x.text.trim();
+  return out;
+}
+const fullText = () => joined().trim();
 // Only one fix at a time, and not too often on long talks: every pause used to send the
 // whole text again, which used up AI limits ("AI limit reached") on long recordings.
 let lastSpecAt = 0;
@@ -393,7 +402,7 @@ async function start() {
     doneTimer = setTimeout(() => { close(); api.openSettings(); }, 4000);
     return;
   }
-  segs = []; cur = null; spec = null; noise = 0.004; lastError = "";
+  segs = []; cur = null; spec = null; noise = 0.004; lastError = ""; lastEnd = 0;
   setState("listening", "Listening…");
   paintText();
   t0 = Date.now();

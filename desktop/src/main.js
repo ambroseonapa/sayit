@@ -180,6 +180,53 @@ function openSettings() {
   settingsWin.on("closed", () => { settingsWin = null; if (isMac) app.dock && app.dock.hide(); });
 }
 
+// ---------- History: a copy of what you said (only when "Keep a copy of what I say" is on) ----------
+// Kept in history.json next to the settings, only on this computer. Saved while you talk, so a
+// crash or a closed box loses nothing. Newest 300 are kept; delete one or all from the History window.
+let historyWin = null, history = null, hist = null, histTimer = null;
+const historyFile = () => path.join(app.getPath("userData"), "history.json");
+function historyAll() {
+  if (!history) { try { history = JSON.parse(fs.readFileSync(historyFile(), "utf8")); } catch { history = []; } if (!Array.isArray(history)) history = []; }
+  return history;
+}
+function historyWrite() {
+  clearTimeout(histTimer); histTimer = null;
+  try { fs.writeFileSync(historyFile(), JSON.stringify(historyAll())); } catch (e) { debugLog("history not saved: " + e.message); }
+  if (historyWin && !historyWin.isDestroyed()) historyWin.webContents.send("history");
+}
+function histPut(now) {
+  if (!hist || !(hist.said || hist.text)) return;
+  hist.end = Date.now();
+  const all = historyAll(), i = all.findIndex((e) => e.id === hist.id);
+  if (i >= 0) all[i] = { ...hist }; else all.push({ ...hist });
+  if (all.length > 300) all.splice(0, all.length - 300);
+  if (now) historyWrite(); else if (!histTimer) histTimer = setTimeout(historyWrite, 2000);
+}
+function histEnd(status) {
+  if (!hist) return;
+  if (hist.status === "listening") hist.status = status;
+  histPut(true); hist = null;
+}
+function openHistory() {
+  if (historyWin && !historyWin.isDestroyed()) { historyWin.show(); historyWin.focus(); return; }
+  historyWin = new BrowserWindow({
+    width: 640, height: 760, title: "SayIt history", autoHideMenuBar: true, backgroundColor: "#faf7f1",
+    icon: path.join(__dirname, "..", "assets", "icon.png"),
+    webPreferences: { preload: path.join(__dirname, "preload.js") }
+  });
+  historyWin.loadFile(path.join(__dirname, "history.html"));
+  if (isMac) app.dock && app.dock.show();
+  historyWin.on("closed", () => { historyWin = null; if (isMac && !settingsWin) app.dock && app.dock.hide(); });
+}
+ipcMain.handle("history:list", () => historyAll());
+ipcMain.handle("history:delete", (_e, id) => {
+  if (id === "all") { history = []; hist = null; } // also stops saving the talk in progress
+  else history = historyAll().filter((e) => e.id !== id);
+  historyWrite();
+  return true;
+});
+ipcMain.on("open-history", openHistory);
+
 // ---------- "new version available" ----------
 let update = null; // { version, url, auto }   auto = SayIt can install it by itself
 let latestRel = null;
@@ -211,6 +258,7 @@ function trayMenu() {
     { label: "Start SayIt when computer starts", type: "checkbox", checked: app.getLoginItemSettings().openAtLogin,
       click: (m) => app.setLoginItemSettings({ openAtLogin: m.checked }) },
     { label: "Settings…", click: openSettings },
+    { label: "History…", click: openHistory },
     { label: "Open log (to report a problem)", click: () => shell.openPath(path.join(app.getPath("userData"), "sayit-log.txt")) },
     update ? { label: "⬆ Update to v" + update.version + (update.auto ? " now" : " (download)"), click: () => (update.auto ? openSettings() : shell.openExternal(update.url)) }
            : { label: "Check for updates", click: () => checkUpdate(true).then(() => openSettings()) },
@@ -292,6 +340,8 @@ ipcMain.handle("settings:set", (_e, patch) => {
     if (panel && panel.isVisible()) { const b = panel.getBounds(); panel.setBounds(clampToScreen({ ...b, width: settings.panelW, height: settings.panelH })); }
   }
   if ("theme" in patch) syncThemeSource();
+  if (patch.saveHistory === false) hist = null;
+  for (const w of [settingsWin, historyWin]) if (w && !w.isDestroyed() && w.webContents !== _e.sender) w.webContents.send("history");
   broadcast();
   return { ok: true, hotkeyOk, settings: publicSettings() };
 });
@@ -305,8 +355,10 @@ ipcMain.handle("polish", async (_e, text, mode) => {
   catch (e) { return { error: e.message }; }
 });
 ipcMain.handle("type", async (_e, text) => {
-  try { if (TEST) await testType(text); else await typeText(text, ownHandles()); return { ok: true }; }
+  if (hist) { hist.text = String(text || "").trim(); hist.status = "inserted"; }
+  try { if (TEST) await testType(text); else await typeText(text, ownHandles()); histPut(true); return { ok: true }; }
   catch (e) {
+    if (hist) { hist.status = "copied"; histPut(true); }
     if (isMac) return { error: "mac-accessibility" };
     return { error: e.message };
   }
@@ -316,7 +368,10 @@ ipcMain.handle("type", async (_e, text) => {
 // If the box ever stops responding (or its page crashes), SayIt saves your words to the
 // clipboard, tells you, and makes a fresh box. A note goes to the log every minute.
 let panelText = "", lastPong = 0, healthTimer = null, healthTicks = 0, listenStart = 0;
-ipcMain.on("panel-text", (_e, t) => { panelText = String(t || ""); });
+ipcMain.on("panel-text", (_e, t, meeting) => {
+  panelText = String(t || "");
+  if (hist && panelText.trim()) { hist.said = panelText; if (meeting) hist.kind = "meeting"; histPut(); }
+});
 ipcMain.on("pong", () => { lastPong = Date.now(); });
 function startHealth() {
   if (healthTimer) return;
@@ -349,6 +404,7 @@ function recoverPanel(why) {
   if (saved) require("electron").clipboard.writeText(saved);
   try { panel.destroy(); } catch {}
   panel = null; panelState = "idle"; setEscape(false);
+  if (hist) { histPut(true); hist = null; } // kept as "not finished"
   if (button && !button.isDestroyed()) button.webContents.send("recording", false);
   createPanel();
   if (Notification.isSupported()) new Notification({
@@ -359,6 +415,8 @@ function recoverPanel(why) {
 }
 
 ipcMain.on("panel-state", (_e, s) => {
+  if (s === "listening" && panelState === "idle" && settings.saveHistory) hist = { id: Date.now() + Math.random(), start: Date.now(), status: "listening", kind: "dictation" };
+  if (s === "idle") histEnd("cancelled"); // closed without inserting
   panelState = s;
   const active = s === "listening" || s === "working";
   if (active) startHealth(); else stopHealth();
@@ -458,7 +516,11 @@ ipcMain.on("panel-resize-start", () => startGesture("resize"));
 ipcMain.on("panel-gesture-end", () => endGesture());
 ipcMain.on("open-settings", openSettings);
 ipcMain.on("log", (_e, m) => debugLog("box: " + m)); // e.g. meeting sound on/off/failed (tray menu → Open log)
-ipcMain.handle("copy", (_e, t) => { require("electron").clipboard.writeText(String(t || "")); return true; });
+ipcMain.handle("copy", (e, t) => {
+  require("electron").clipboard.writeText(String(t || ""));
+  if (hist && panel && e.sender === panel.webContents && hist.status === "listening") { hist.status = "copied"; hist.text = String(t || "").trim(); histPut(true); }
+  return true;
+});
 ipcMain.handle("update:check", () => checkUpdate(true));
 ipcMain.handle("update:get", () => ({ update, current: app.getVersion() }));
 let installing = false;
@@ -596,6 +658,12 @@ function runTest() {
   }
   for (const k of ["theme", "textSize", "bubbleSize", "panelPlace"]) if (process.env["SAYIT_" + k.toUpperCase()]) settings[k] = process.env["SAYIT_" + k.toUpperCase()];
   if (process.env.SAYIT_MEETING) settings.meetingAudio = true;
+  if (process.env.SAYIT_HISTORY) { // keep a copy on; open History from the box's link, then check what was kept
+    settings.saveHistory = true;
+    setTimeout(() => panel.webContents.executeJavaScript("document.getElementById('history').click()"), 6000);
+    setTimeout(async () => { testLog({ event: "history", saved: historyAll(), win: !!historyWin }); if (historyWin) { historyWin.webContents.reload(); setTimeout(() => shot(historyWin, "history"), 700);
+      setTimeout(async () => { await historyWin.webContents.executeJavaScript("document.querySelector('.item button.danger').click()"); setTimeout(() => testLog({ event: "history-deleted", left: historyAll().length, file: fs.readFileSync(historyFile(), "utf8") }), 400); }, 1100); } }, 13000);
+  }
   if (process.env.SAYIT_DBLCLICK) { // meeting sound off, then a quick double click on 🔊: must come on once
     setTimeout(() => panel.webContents.executeJavaScript("document.getElementById('meeting').click()"), 4000);
     setTimeout(() => panel.webContents.executeJavaScript("document.getElementById('meeting').click(); document.getElementById('meeting').click()"), 5000);
@@ -660,5 +728,5 @@ function runTest() {
   }, 12000);
   setTimeout(() => testLog({ event: "after", panelVisible: panel.isVisible(), state: panelState }), 13500 + LONG + (LONG ? 15000 : 0));
   setTimeout(async () => { if (settingsWin) { await settingsWin.webContents.executeJavaScript("window.scrollTo(0, 99999)"); setTimeout(() => shot(settingsWin, "settings"), 300); } }, 3000);
-  setTimeout(() => app.quit(), 14500 + LONG + (LONG ? 15000 : 0));
+  setTimeout(() => app.quit(), (process.env.SAYIT_HISTORY ? 15500 : 14500) + LONG + (LONG ? 15000 : 0));
 }

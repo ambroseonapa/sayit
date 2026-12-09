@@ -52,6 +52,7 @@ async function load() {
   $("samples").value = S.samples || "";
   $("showChanges").checked = !!S.showChanges;
   $("meetingAudio").checked = !!S.meetingAudio;
+  $("saveHistory").checked = !!S.saveHistory;
   for (const id of ["glassLight", "glassDark"]) showGlass(id, S[id] == null ? 1 : S[id]);
   document.querySelector(`input[name=bubbleSize][value=${S.bubbleSize || "m"}]`).checked = true;
   for (const [name, def] of [["theme", "system"], ["panelPlace", "typing"], ["textSize", "l"]]) {
@@ -73,6 +74,9 @@ $("tone").addEventListener("change", () => set({ tone: $("tone").value }));
 $("samples").addEventListener("change", () => set({ samples: $("samples").value.trim().slice(0, 3000) }));
 $("showChanges").addEventListener("change", () => set({ showChanges: $("showChanges").checked }));
 $("meetingAudio").addEventListener("change", () => set({ meetingAudio: $("meetingAudio").checked }));
+$("saveHistory").addEventListener("change", () => set({ saveHistory: $("saveHistory").checked }));
+$("openHistory").addEventListener("click", (e) => { e.preventDefault(); api.openHistory(); });
+api.on("history", async () => { $("saveHistory").checked = !!(await api.getSettings()).saveHistory; }); // switched in the History window
 function showGlass(id, v) { $(id).value = String(v); $(id + "Out").textContent = Math.round(Number(v) * 100) + "%"; }
 for (const id of ["glassLight", "glassDark"]) {
   $(id).addEventListener("input", () => { showGlass(id, $(id).value); set({ [id]: Number($(id).value) }); });

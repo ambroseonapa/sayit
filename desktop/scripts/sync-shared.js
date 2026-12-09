@@ -8,3 +8,8 @@ if (fs.existsSync(from)) { fs.copyFileSync(from, to); console.log("shared.js syn
 // The liquid glass material (glass.js) is shared the same way.
 const g1 = path.join(__dirname, "..", "..", "extension", "glass.js"), g2 = path.join(__dirname, "..", "src", "glass.js");
 if (fs.existsSync(g1)) { fs.copyFileSync(g1, g2); console.log("glass.js synced from extension/"); }
+// The History page is shared too.
+for (const f of ["history.html", "history.js"]) {
+  const a = path.join(__dirname, "..", "..", "extension", f), b = path.join(__dirname, "..", "src", f);
+  if (fs.existsSync(a)) { fs.copyFileSync(a, b); console.log(f + " synced from extension/"); }
+}

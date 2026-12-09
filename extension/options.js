@@ -41,6 +41,7 @@ async function load() {
   $("samples").value = S.samples || "";
   $("showChanges").checked = !!S.showChanges;
   $("meetingAudio").checked = !!S.meetingAudio;
+  $("saveHistory").checked = !!S.saveHistory;
   for (const id of ["glassLight", "glassDark"]) showGlass(id, S[id] == null ? 1 : S[id]);
   $("ver").textContent = "v" + chrome.runtime.getManifest().version;
   const { update } = await chrome.storage.local.get("update");
@@ -67,6 +68,8 @@ $("tone").addEventListener("change", () => setSync({ tone: $("tone").value }));
 $("samples").addEventListener("change", () => setSync({ samples: $("samples").value.trim().slice(0, 3000) }));
 $("showChanges").addEventListener("change", () => setSync({ showChanges: $("showChanges").checked }));
 $("meetingAudio").addEventListener("change", () => setSync({ meetingAudio: $("meetingAudio").checked }));
+$("saveHistory").addEventListener("change", () => setSync({ saveHistory: $("saveHistory").checked }));
+$("openHistory").addEventListener("click", (e) => { e.preventDefault(); chrome.runtime.sendMessage({ type: "openHistory" }); });
 function showGlass(id, v) { $(id).value = String(v); $(id + "Out").textContent = Math.round(Number(v) * 100) + "%"; }
 for (const id of ["glassLight", "glassDark"]) {
   $(id).addEventListener("input", () => showGlass(id, $(id).value));

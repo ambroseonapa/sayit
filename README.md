@@ -99,6 +99,10 @@ SayIt can also listen to a meeting (Zoom, Google Meet, Teams) and write down wha
 - **Desktop app:** while the box is open, press **🔊** on it (or switch on *Also capture the meeting's sound* in settings). SayIt hears everything your computer plays, plus you: the box then says **You + meeting**, and the dots in **🎙 You ● · 🔊 Meeting ●** light up green while each sound comes in. Press **Done** to type the transcript, or **Copy**. On a Mac, allow SayIt once under **System Settings → Privacy & Security → Screen & System Audio Recording**.
 - **Chrome:** press **🔊 Tab sound** on the box to also hear the tab you're in. In a meeting tab (where there's no text box), tap SayIt and choose **Transcribe this tab**; when you press **Done** the transcript is copied, ready to paste.
 - Wear headphones if you can, so your microphone doesn't hear the meeting twice. Meeting sound needs a speech key (Groq is free).
+- A long quiet gap (over 3 seconds) starts a new paragraph, so long transcripts are easy to read.
+
+### History: getting back what you said
+Off by default. Switch on **Keep a copy of what I say** in settings and SayIt keeps what you say, only on your computer, saved as you talk (so a closed box, a crash or a dropped connection loses nothing). Open it with **🕘** on the box: in Chrome it's right after **Done**, in the desktop app it's **🕘 History** at the bottom of the box (also in the tray menu). Each entry has **Copy** and **Delete**, and **Delete all** clears everything. Switch the setting off to stop saving.
 
 | The desktop mic button | The desktop app while you speak |
 |---|---|
@@ -173,6 +177,7 @@ SayIt has no server of its own and collects nothing about you. Your keys are sto
 | Your voice, Chrome's **built-in** speech | Google's speech service (built into Chrome) |
 | Your voice, **On this computer** | Nowhere, it stays on your computer |
 | A meeting's sound, when you switch on **🔊** | The same speech service as your voice |
+| History (only if you switch it on) | Nowhere. Kept on your computer until you delete it |
 | Glass look (Chrome) | Nowhere. SayIt looks at a small picture of the page under the box, on your computer, to pick the text colour |
 | Your text, for grammar fixing | The AI provider you chose (Groq by default), or LanguageTool in free mode |
 | Update check | GitHub, once a day (just asks for the latest version number) |

@@ -7,6 +7,7 @@
     speech: "groq", autoStop: 0, size: "l", theme: "system", showChanges: false,
     glassLight: 1, glassDark: 1, // how much tint the glass box has, per theme (0..1.5, 1 = as designed)
     meetingAudio: false,         // also listen to the tab's sound (meetings, videos), not only the microphone
+    saveHistory: false,          // keep a copy of what you say (History), only on this computer
     barBox: null // where you dragged the box and how big you made it: { x, y, w, h } (null = bottom middle)
   };
   const MODES = {
@@ -33,6 +34,7 @@
   let recorder = null, chunks = [], micStream = null; // audio for Whisper
   let lastSpeech = 0, workingSince = 0;
   let transcriptOnly = false, tabActive = false; // "Transcribe this tab": no text box, the result is copied
+  let hist = null, histTimer = null;              // History: this session's saved copy
   let last = null;
   const ACTIONS = new Map(); // our buttons -> what they do
 
@@ -167,7 +169,7 @@
   function prepare(segs, { fromWhisper = false } = {}) {
     const free = settings.mode === "grammar" && settings.engine !== "ai";
     const auto = free && settings.autoPunct && !fromWhisper; // Whisper punctuates by itself
-    let parts = segs.map((s) => s.trim()).filter(Boolean).map((s) => (settings.spokenPunct ? spokenPunct(s) : s));
+    let parts = segs.map((s) => s.replace(/^[ \t]+|\s+$/g, "")).filter((s) => s.trim()).map((s) => (settings.spokenPunct ? spokenPunct(s) : s));
     if (auto) {
       parts = parts.map((p) => (/[.?!,:;\n]$/.test(p) ? p : p + (Q_WORDS.test(lastSentence(p).trim()) ? "?" : ".")));
     }
@@ -200,6 +202,8 @@
       padding: .3em .75em; font: inherit; font-size: .8em; cursor: pointer; }
     .pill:hover { border-color: #ff5a3c; background: var(--sayg-layer-hover); }
     .pill.on { background: var(--sayg-layer-sel); border-color: var(--sayg-stroke); }
+    .pill.hist { padding: .3em .3em; margin-left: -.2em; background: transparent; border-color: transparent; font-size: .85em; } /* small, so it fits after Done */
+    .pill.hist:hover { background: var(--sayg-layer-hover); border-color: var(--line); }
     .size { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
     .size button { background: var(--sub); color: var(--fg); border: 0; font: inherit; font-size: .8em; padding: .3em .65em; cursor: pointer; }
     .size button + button { border-left: 1px solid var(--line); }
@@ -449,7 +453,8 @@
       row.append(el("span", "dot"), el("span", "status"), el("span", "chip"), size,
         btn("pill mode", "", cycleMode), btn("pill copy", "Copy", copyNow, "Copy the text so far"),
         btn("pill tabsound", "🔊 Tab sound", toggleTabSound, "Also listen to this tab's sound: a meeting (Google Meet, Zoom, Teams in Chrome) or a video"),
-        btn("act cancel", "Cancel", () => stop(true)), btn("act done", "Done", () => stop(false)));
+        btn("act cancel", "Cancel", () => stop(true)), btn("act done", "Done", () => stop(false)),
+        btn("pill hist", "🕘", openHistory, "History: what you said before (switch on “Keep a copy of what I say” to save it)"));
       bar.append(row, el("div", "text"), el("div", "grip"));
       bar.querySelector(".grip").title = "Drag to resize";
       row.title = "Drag to move";
@@ -465,6 +470,7 @@
     ts.style.display = useGroq ? "" : "none"; // the tab's sound needs the fast speech engine
     ts.classList.toggle("on", tabActive);
     ts.disabled = state === "working";
+    if (state === "listening") histLater();
     const chip = bar.querySelector(".chip");
     const chipText = local ? "on this computer" : "";
     chip.textContent = chipText; chip.style.display = chipText ? "" : "none";
@@ -521,6 +527,26 @@
     const i = Math.max(0, Math.min(SIZES.length - 1, SIZES.indexOf(settings.size) + d));
     settings.size = SIZES[i]; save({ size: settings.size }); applySize();
   }
+  // ---------- History: a copy of what you said ----------
+  function openHistory() { try { chrome.runtime.sendMessage({ type: "openHistory" }).catch(() => {}); } catch {} }
+  function histStart() { hist = settings.saveHistory ? { id: Date.now() + Math.random(), start: Date.now(), status: "listening" } : null; }
+  function histSave(patch) {
+    if (!hist) return;
+    clearTimeout(histTimer);
+    Object.assign(hist, { end: Date.now(), kind: tabActive || transcriptOnly || hist.kind === "meeting" ? "meeting" : "dictation" }, patch || {});
+    if (!(hist.said || hist.text)) return;
+    try { chrome.runtime.sendMessage({ type: "history-save", entry: { ...hist } }).catch(() => {}); } catch {}
+  }
+  function histLater() { // while you talk: at most every 2 s
+    if (!hist || histTimer) return;
+    histTimer = setTimeout(() => { histTimer = null; if (hist && state === "listening") histSave({ said: currentText() }); }, 2000);
+  }
+  function histEnd(status, text) {
+    if (!hist) return;
+    histSave({ said: hist.said || "", ...(text != null ? { text } : {}), status });
+    hist = null;
+  }
+
   // Tab sound (meetings, videos): mixed with your microphone, cut at pauses like your own voice.
   let tabBusy = false;
   async function toggleTabSound() {
@@ -582,7 +608,11 @@
   // ---------- "Fast & accurate (Groq)" speech ----------
   // A hidden SayIt page records your voice and cuts it at each pause; the background sends each piece to
   // Whisper while you keep talking, and the text comes back here piece by piece.
-  function gTexts() { return gsegs.filter((s) => s.status === "done" && s.text).sort((a, b) => a.id - b.id).map((s) => s.text); }
+  // In a meeting, a pause of more than 3 seconds starts a new paragraph, so a long transcript is easy to read.
+  function gTexts() {
+    return gsegs.filter((s) => s.status === "done" && s.text).sort((a, b) => a.id - b.id)
+      .map((s, i) => (i && s.para ? "\n\n" : "") + s.text);
+  }
   function gSeg(id) { let s = gsegs.find((x) => x.id === id); if (!s) { s = { id, status: "pending", text: "" }; gsegs.push(s); } return s; }
   let gError = "";
   try { chrome.runtime.onMessage.addListener((m) => {
@@ -591,6 +621,7 @@
     else if (m.type === "seg-text") {
       const s = gSeg(m.id);
       s.status = m.error ? "failed" : "done"; s.text = m.text || "";
+      s.para = (tabActive || transcriptOnly) && m.gap > 3000;
       if (m.error) gError = m.error;
       scheduleSpec();
     }
@@ -700,6 +731,7 @@
 
   function reset() { // back to a clean state, whatever happened
     if (reviewDone) reviewDone(null);
+    if (hist) { clearTimeout(histTimer); histTimer = null; histSave({ said: currentText() || hist.said }); hist = null; } // stopped early: kept as "not finished"
     clearTimeout(stopTimer); clearTimeout(specTimer); clearInterval(silenceTimer); clearTimeout(watchdog);
     try { rec && rec.abort(); } catch {}
     if (recorder && recorder.state !== "inactive") { try { recorder.stop(); } catch {} }
@@ -719,6 +751,7 @@
     try { settings = { ...DEFAULTS, ...(await chrome.storage.sync.get(DEFAULTS)) }; } catch {}
     if (settings.speech === "whisper") settings.speech = "groq"; // older setting name
     if (transcriptOnly) settings.speech = "groq"; // a tab's sound needs the fast speech engine
+    histStart();
     renderBar();
     glassWatch(true);
     try { chrome.runtime.sendMessage({ type: "warm" }).catch(() => {}); } catch {}
@@ -845,7 +878,7 @@
   async function finish() {
     clearTimeout(stopTimer); clearTimeout(specTimer); clearInterval(silenceTimer);
     if (state !== "listening") return;
-    if (cancelled) { reset(); clearUI(); return; }
+    if (cancelled) { if (hist) { hist.said = currentText() || hist.said; histEnd("cancelled"); } reset(); clearUI(); return; }
     let segs = interim ? [...segments, interim] : segments.slice();
     try { rec && rec.abort(); } catch {}
 
@@ -876,7 +909,8 @@
         raw = prepare(segs);
       }
 
-      if (!raw) { reset(); toast(gError ? "Couldn't hear it: " + gError : "Didn't catch anything. Tap SayIt and try again.", [], { error: !!gError }); return; }
+      if (hist) hist.said = raw;
+      if (!raw) { hist = null; reset(); toast(gError ? "Couldn't hear it: " + gError : "Didn't catch anything. Tap SayIt and try again.", [], { error: !!gError }); return; }
 
       const mode = settings.mode;
       let res = { text: raw, changes: 0 };
@@ -896,12 +930,13 @@
       if (settings.showChanges && mode !== "exact" && !res.note && res.text.trim() !== raw.trim()) {
         clearTimeout(watchdog);
         const pick = await review(raw, res.text);
-        if (pick === null) { reset(); clearUI(); return; }
+        if (pick === null) { histEnd("cancelled"); reset(); clearUI(); return; }
         res = { ...res, text: pick };
       }
 
       if (transcriptOnly) { // nowhere to type: the transcript goes to the clipboard
         const ok = await copyText(res.text);
+        histEnd("copied", res.text);
         reset();
         toast(ok ? "Transcript copied. Paste it anywhere (Ctrl+V)." + (res.note ? " " + res.note : "") : "Couldn't copy the transcript.", [], { error: !ok || !!res.note, ms: 8000 });
         return;
@@ -919,6 +954,7 @@
       const lead = prev && !/\s/.test(prev) && !/^[,.;:?!)]/.test(out) ? " " : "";
       out = lead + out; rawOut = lead + rawOut;
 
+      histEnd("inserted", res.text);
       if (docsEl) {
         const lead2 = docsInserted ? " " : "";
         const ok = insertDocs(lead2 + out);

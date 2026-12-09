@@ -82,6 +82,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (msg && msg.type === "capture-start") { captureStart(_sender, msg.tab).then(reply, (e) => reply({ error: e.message })); return true; }
   if (msg && msg.type === "tab-audio") { tabAudio(msg.on).then(reply, (e) => reply({ error: e.message })); return true; }
   if (msg && msg.type === "glass-sample") { sampleTab(_sender, msg.points, msg.vw).then(reply, () => reply(null)); return true; }
+  if (msg && msg.type === "history-save") { historySave(msg.entry).then(() => reply(true), () => reply(false)); return true; }
+  if (msg && msg.type === "history-delete") { historyDelete(msg.id).then(() => reply(true), () => reply(false)); return true; }
+  if (msg && msg.type === "openHistory") { openHistory(); }
   if (msg && msg.type === "font") { fontB64().then((b64) => reply({ b64 }), () => reply(null)); return true; }
   if (msg && msg.type === "capture-stop") {
     chrome.runtime.sendMessage({ target: "offscreen", type: msg.cancel ? "cancel" : "stop" })
@@ -363,6 +366,37 @@ async function tabAudio(on) {
   return r && r.error ? { error: r.error } : { ok: true, tab: true };
 }
 
+// ---------- history: a copy of what you said (only with "Keep a copy of what I say" on) ----------
+// Kept on this computer only (chrome.storage.local). Saved while you talk, so nothing is lost.
+const HISTORY_MAX = 200;
+let historyQ = Promise.resolve();
+function historySave(e) {
+  if (!e || !e.id) return Promise.resolve();
+  historyQ = historyQ.then(async () => {
+    const { history = [] } = await chrome.storage.local.get({ history: [] });
+    const i = history.findIndex((x) => x.id === e.id);
+    const clean = { ...e, said: String(e.said || "").slice(0, 300000), text: String(e.text || "").slice(0, 300000) };
+    if (i >= 0) history[i] = { ...history[i], ...clean }; else history.push(clean);
+    while (history.length > HISTORY_MAX) history.shift();
+    await chrome.storage.local.set({ history });
+  }).catch(() => {});
+  return historyQ;
+}
+function historyDelete(id) {
+  historyQ = historyQ.then(async () => {
+    if (id === "all") return chrome.storage.local.set({ history: [] });
+    const { history = [] } = await chrome.storage.local.get({ history: [] });
+    await chrome.storage.local.set({ history: history.filter((x) => x.id !== id) });
+  }).catch(() => {});
+  return historyQ;
+}
+async function openHistory() {
+  const url = chrome.runtime.getURL("history.html");
+  const [tab] = await chrome.tabs.query({ url });
+  if (tab) { chrome.tabs.update(tab.id, { active: true }); chrome.windows.update(tab.windowId, { focused: true }); }
+  else chrome.tabs.create({ url });
+}
+
 // ---------- glass: what is behind the listening box ----------
 // A small screenshot of the visible tab (allowed because you tapped SayIt on it), read at a few points.
 async function sampleTab(sender, points, vw) {
@@ -400,7 +434,7 @@ async function onSegment(m) {
     const r = await transcribe({ audio: m.audio, mime: m.mime, lang: c.lang, prompt: promptSoFar() });
     if (cap !== c) return;
     c.texts.set(m.id, r.text);
-    toTab({ type: "seg-text", id: m.id, text: r.text });
+    toTab({ type: "seg-text", id: m.id, text: r.text, gap: m.gap });
   } catch (e) {
     if (cap !== c) return;
     toTab({ type: "seg-text", id: m.id, text: "", error: e.message });
